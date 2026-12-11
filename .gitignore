@@ -1,0 +1,27 @@
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python (backend & database)
+_pycache_/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# SQLite (if used locally for dev)
+*.db
+*.sqlite3
+
+# Node & Vite (frontend)
+node_modules/
+dist/
+.vite/
+
+# IDEs & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

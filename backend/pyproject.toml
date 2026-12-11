@@ -1,0 +1,14 @@
+[project]
+name = "backend"
+version = "0.1.0"
+description = "EveryByte FastAPI backend"
+readme = "README.md"
+authors = [
+    { name = "Vasut Armando", email = "95251395+VasutArmando@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi[standard]>=0.168.0",
+    "pydantic-settings>=2.16.4",
+    "python-dotenv>=1.2.4",
+]
