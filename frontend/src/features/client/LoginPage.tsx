@@ -1,23 +1,10 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { loginRequest, USE_MOCK_AUTH } from "../../api/auth.api";
+import { loginRequest } from "../../api/auth.api";
+import { getApiErrorMessage } from "../../api/axios";
 import { useAuth } from "../../context/AuthContext";
 import "./auth.css";
-
-function getErrorMessage(err: unknown): string {
-  if (
-    typeof err === "object" &&
-    err !== null &&
-    "response" in err &&
-    typeof (err as { response?: { data?: { detail?: string } } }).response
-      ?.data?.detail === "string"
-  ) {
-    return (err as { response: { data: { detail: string } } }).response.data
-      .detail;
-  }
-  return err instanceof Error ? err.message : "Autentificarea a eșuat.";
-}
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -33,11 +20,11 @@ export default function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      const res = await loginRequest({ email, password });
+      const res = await loginRequest({ email: email.trim(), password });
       login(res.user, res.access_token);
       navigate(res.user.role === "admin" ? "/admin" : "/", { replace: true });
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(getApiErrorMessage(err, "Autentificarea a eșuat."));
     } finally {
       setSubmitting(false);
     }
@@ -120,30 +107,6 @@ export default function LoginPage() {
             <p className="auth-footer">
               Nu ai încă un cont? <Link to="/register">Register</Link>
             </p>
-
-            {USE_MOCK_AUTH && (
-              <div className="auth-demo">
-                <span>Conturi demo:</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail("client@clujdogs.ro");
-                    setPassword("client123");
-                  }}
-                >
-                  Client
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail("admin@clujdogs.ro");
-                    setPassword("admin123");
-                  }}
-                >
-                  Admin
-                </button>
-              </div>
-            )}
           </div>
         </div>
       </div>

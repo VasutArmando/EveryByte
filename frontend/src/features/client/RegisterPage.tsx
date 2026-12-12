@@ -2,22 +2,9 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerRequest } from "../../api/auth.api";
+import { getApiErrorMessage } from "../../api/axios";
 import { useAuth } from "../../context/AuthContext";
 import "./auth.css";
-
-function getErrorMessage(err: unknown): string {
-  if (
-    typeof err === "object" &&
-    err !== null &&
-    "response" in err &&
-    typeof (err as { response?: { data?: { detail?: string } } }).response
-      ?.data?.detail === "string"
-  ) {
-    return (err as { response: { data: { detail: string } } }).response.data
-      .detail;
-  }
-  return err instanceof Error ? err.message : "Înregistrarea a eșuat.";
-}
 
 export default function RegisterPage() {
   const { login } = useAuth();
@@ -34,8 +21,8 @@ export default function RegisterPage() {
     e.preventDefault();
     setError(null);
 
-    if (password.length < 6) {
-      setError("Parola trebuie să aibă cel puțin 6 caractere.");
+    if (password.length < 8) {
+      setError("Parola trebuie să aibă cel puțin 8 caractere.");
       return;
     }
     if (password !== confirmPassword) {
@@ -47,14 +34,14 @@ export default function RegisterPage() {
     try {
       const trimmedName = fullName.trim();
       const res = await registerRequest({
-        email,
+        email: email.trim(),
         password,
         ...(trimmedName ? { full_name: trimmedName } : {}),
       });
       login(res.user, res.access_token);
       navigate("/", { replace: true });
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(getApiErrorMessage(err, "Înregistrarea a eșuat."));
     } finally {
       setSubmitting(false);
     }
@@ -125,9 +112,10 @@ export default function RegisterPage() {
                   type="password"
                   autoComplete="new-password"
                   required
+                  minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minim 6 caractere"
+                  placeholder="Minim 8 caractere"
                 />
               </div>
 
@@ -138,6 +126,7 @@ export default function RegisterPage() {
                   type="password"
                   autoComplete="new-password"
                   required
+                  minLength={8}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Repetă parola"

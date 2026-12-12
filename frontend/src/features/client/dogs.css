@@ -82,6 +82,55 @@
   color: var(--muted);
 }
 
+.dogs-notice--error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-left-color: #a63429;
+  color: #7c241b;
+}
+
+.dogs-retry-btn {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dogs-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 2rem;
+}
+
+.dogs-pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dog-card__badge {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(31, 61, 52, 0.9);
+  color: #f6f1e9;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .dogs-filters {
   display: flex;
   align-items: center;
@@ -397,6 +446,138 @@
 
 .dog-facts__full {
   grid-column: 1 / -1;
+}
+
+.dog-modal__status {
+  display: inline-block;
+  margin-top: 0.2rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--forest);
+}
+
+.dog-modal__audio {
+  padding: 0.75rem;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.dog-modal__audio-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.dog-modal__audio-item audio {
+  width: 100%;
+  height: 36px;
+}
+
+.dog-adopt {
+  margin-top: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.dog-adopt__title {
+  margin: 0;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+
+.dog-adopt__hint {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.dog-adopt__hint a {
+  color: var(--forest);
+  font-weight: 600;
+}
+
+.dog-adopt__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.dog-adopt__textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+  font-family: inherit;
+  font-size: 0.88rem;
+  color: var(--ink);
+  background: var(--bg, #fbf8f3);
+  resize: vertical;
+}
+
+.dog-adopt__textarea:focus {
+  outline: none;
+  border-color: var(--forest);
+}
+
+.dog-adopt__consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.dog-adopt__consent input {
+  margin-top: 0.15rem;
+  accent-color: var(--forest);
+}
+
+.dog-adopt__error {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #a63429;
+}
+
+.dog-adopt__success {
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  background: rgba(31, 61, 52, 0.08);
+  color: var(--forest);
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.dog-adopt__submit {
+  align-self: flex-start;
+  border: 0;
+  border-radius: 999px;
+  background: #1f3d34;
+  color: #f6f1e9;
+  padding: 0.55rem 1.2rem;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dog-adopt__submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 @media (max-width: 960px) {
