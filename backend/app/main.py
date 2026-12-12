@@ -1,13 +1,14 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
 from app.core.config import settings
 from app.routes import auth
 
-app = FastAPI(title="EveryByte API")
+app = FastAPI(title="Adopt a friend for life – API", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_URL],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -15,6 +16,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 
-@app.get("/")
-def root():
-    return {"message": "API is running"}
+
+@app.get("/health", tags=["meta"])
+def health() -> dict[str, str]:
+    return {"status": "ok"}
