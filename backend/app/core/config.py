@@ -7,6 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/core/config.py -> parents[3] is the repo root
 ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
+# backend/app/core/config.py -> parents[2] is backend/
+BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
@@ -17,6 +19,13 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     # JSON list in .env, e.g. CORS_ORIGINS=["http://localhost:5173"]
     CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://localhost:3000"]
+
+    # ---- Uploaded media (dog photos, GIFs, audio)
+    MEDIA_ROOT: Path = BACKEND_DIR / "media"   # folder on disk
+    MEDIA_URL: str = "/media"                  # URL prefix the folder is served at
+    # Prepended to media URLs. Empty -> relative URLs ("/media/..."); set e.g.
+    # PUBLIC_BASE_URL=http://localhost:8000 if the frontend wants absolute URLs.
+    PUBLIC_BASE_URL: str = ""
 
     @field_validator("SECRET_KEY")
     @classmethod

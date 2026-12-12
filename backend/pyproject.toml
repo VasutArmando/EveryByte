@@ -15,6 +15,7 @@ dependencies = [
     "pyjwt>=2.8",
     "pwdlib[argon2]>=0.2",
     "adopt-database",
+    "python-multipart>=0.0.32",
 ]
 
 [project.optional-dependencies]

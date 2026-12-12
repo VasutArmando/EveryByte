@@ -23,6 +23,7 @@ class DogStatus(str, enum.Enum):
 class MediaType(str, enum.Enum):
     IMAGE = "image"   # static picture (jpg, png, webp...)
     GIF = "gif"       # animated
+    AUDIO = "audio"   # sound clip (mp3, wav, ogg, m4a)
 
 
 class AgeGroup(str, enum.Enum):
@@ -206,13 +207,17 @@ class Dog(IntPKMixin, TimestampMixin, Base):
         return [m for m in self.media if m.media_type is MediaType.GIF]
 
     @property
+    def audio(self) -> list["DogMedia"]:
+        return [m for m in self.media if m.media_type is MediaType.AUDIO]
+
+    @property
     def primary_image(self) -> "DogMedia | None":
         images = self.images
         return next((m for m in images if m.is_primary), images[0] if images else None)
 
 
 class DogMedia(IntPKMixin, TimestampMixin, Base):
-    """A reference (URL or file path) to an image or GIF. Never the binary itself."""
+    """A reference (URL or file path) to an image, GIF or audio clip. Never the binary itself."""
     __tablename__ = "dog_media"
     __table_args__ = (
         UniqueConstraint("dog_id", "url", name="uq_dog_media_dog_url"),

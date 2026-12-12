@@ -10,6 +10,10 @@ __pycache__/
 .venv/
 venv/
 env/
+.pytest_cache/
+
+# Uploaded media (dog photos, GIFs, audio). User data, not code
+backend/media/
 
 # SQLite (if used locally for dev)
 *.db
