@@ -10,8 +10,10 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from database.models import (AdoptionRequest, Dog, DogMedia, DogStatus, MediaType,
-                             Role, Trait, User)
+from database.models import (AdoptionRequest, AgeGroup, BarkingLevel, CanStayAlone, CoatType,
+                             Compatibility, Dog, DogMedia, DogSize, DogStatus, EnergyLevel,
+                             MediaType, Role, Sex, SheddingLevel, Temperament, Trainability,
+                             Trait, User, YardRequirement)
 from database.security import hash_password
 
 ADMIN_PASSWORD = os.getenv("SEED_ADMIN_PASSWORD", "admin12345")
@@ -26,19 +28,48 @@ USERS = [
          housing_type="house", has_other_pets=True, gdpr_consent=True),
 ]
 
+# Shared defaults; each dog below overrides what differs.
+_PROFILE = dict(
+    is_microchipped=True, is_vaccinated=True, has_special_medical_needs=False,
+    leash_trained=True, car_trained=True, food_aggression=False, prey_drive=False,
+    other_behavioral_issues=False, can_climb_stairs=True,
+    shedding_level=SheddingLevel.MEDIUM, trainability=Trainability.MODERATE,
+    barking_level=BarkingLevel.OCCASIONAL, yard_requirement=YardRequirement.PREFERRED,
+    can_stay_alone=CanStayAlone.YES_SHORT,
+)
+
+def _dog(**overrides) -> dict:
+    return {**_PROFILE, **overrides}
+
+
 # Placeholder links: replace with real image / GIF URLs (or Azure Blob URLs later).
 DOGS = [
-    dict(name="Rex", box_number="A12", sex="male", age_months=30, size="medium", breed="mixed",
-         sterilized=True, description="Friendly and energetic.", traits=["calm", "good with kids"],
+    _dog(name="Rex", breed="Mixed", box_number="A12", sex=Sex.MALE,
+         age_group=AgeGroup.YOUNG_ADULT, approx_birth_date="2024-06", size=DogSize.MEDIUM,
+         coat_type=CoatType.SHORT, is_neutered=True, temperament=Temperament.FRIENDLY,
+         energy_level=EnergyLevel.MODERATE, compatibility=Compatibility.ANY_FAMILY,
+         description="Friendly and energetic.", traits=["calm", "good with kids"],
          media=[("https://example.com/dogs/rex_1.jpg", MediaType.IMAGE),
                 ("https://example.com/dogs/rex_2.jpg", MediaType.IMAGE),
                 ("https://example.com/dogs/rex_play.gif", MediaType.GIF)]),
-    dict(name="Luna", box_number="B07", sex="female", age_months=14, size="small", breed="terrier mix",
-         sterilized=True, description="Playful and curious.", traits=["playful"],
+    _dog(prey_drive=True, barking_level=BarkingLevel.FREQUENT,
+         name="Luna", breed="Terrier mix", box_number="B07", sex=Sex.FEMALE,
+         age_group=AgeGroup.JUNIOR, approx_birth_date="2025-10", size=DogSize.SMALL,
+         coat_type=CoatType.WIREHAIRED, is_neutered=True, temperament=Temperament.PLAYFUL,
+         energy_level=EnergyLevel.ENERGETIC, trainability=Trainability.EASY,
+         compatibility=Compatibility.DOGS_AND_KIDS, can_stay_alone=CanStayAlone.YES_SHORT,
+         description="Playful and curious.", traits=["playful"],
          media=[("https://example.com/dogs/luna_1.png", MediaType.IMAGE),
                 ("https://example.com/dogs/luna_wag.gif", MediaType.GIF)]),
-    dict(name="Bruno", box_number="C03", sex="male", age_months=96, size="large", breed="shepherd mix",
-         sterilized=True, description="Senior, gentle, loves walks.", traits=["calm", "senior"],
+    _dog(has_special_medical_needs=True, can_climb_stairs=False,
+         shedding_level=SheddingLevel.HIGH, barking_level=BarkingLevel.QUIET,
+         name="Bruno", breed="Shepherd mix", box_number="C03", sex=Sex.MALE,
+         age_group=AgeGroup.SENIOR, approx_birth_date="2018-12", size=DogSize.LARGE,
+         coat_type=CoatType.MEDIUM, is_neutered=True, temperament=Temperament.CALM,
+         energy_level=EnergyLevel.LOW, trainability=Trainability.EASY,
+         compatibility=Compatibility.DOGS_ONLY, can_stay_alone=CanStayAlone.YES_HOURS,
+         yard_requirement=YardRequirement.NOT_REQUIRED,
+         description="Senior, gentle, loves walks.", traits=["calm", "senior"],
          media=[("https://example.com/dogs/bruno_1.jpg", MediaType.IMAGE),
                 ("https://example.com/dogs/bruno_walk.gif", MediaType.GIF)]),
 ]
@@ -66,12 +97,15 @@ def _get_or_create_trait(db: Session, name: str) -> Trait:
 
 
 def _get_or_create_dog(db: Session, spec: dict) -> Dog:
+    fields = {k: v for k, v in spec.items() if k not in ("traits", "media")}
     dog = db.scalar(select(Dog).where(Dog.name == spec["name"], Dog.box_number == spec["box_number"]))
     if not dog:
-        fields = {k: v for k, v in spec.items() if k not in ("traits", "media")}
         dog = Dog(status=DogStatus.AVAILABLE, intake_date=datetime.now(timezone.utc).date(), **fields)
         db.add(dog)
         db.flush()
+    else:  # re-sync the demo dogs' profile (also refreshes rows left over from older schemas)
+        for key, value in fields.items():
+            setattr(dog, key, value)
 
     existing_traits = {t.name for t in dog.traits}
     for name in spec["traits"]:
