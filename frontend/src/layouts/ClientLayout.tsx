@@ -15,11 +15,26 @@ export function ClientLayout() {
     <div className="app-shell">
       <header className="site-nav">
         <div className="site-nav__inner">
-          <Link to="/" className="site-brand">
-            Un prieten pe viață
+          <Link
+            to="/"
+            className="site-brand"
+            aria-label="Acasă – Centrul de Gestionare Câini Fără Stăpân"
+            title="Acasă – Centrul de Gestionare Câini Fără Stăpân"
+          >
+            <span className="site-brand__mark" aria-hidden="true">
+              <img src="/images/logo-cgcfs.jpg" alt="" />
+            </span>
+            <span className="site-brand__text">
+              <span>Centrul de Gestionare</span>
+              <span>Câini Fără Stăpân</span>
+            </span>
           </Link>
 
           <nav className="site-nav__links" aria-label="Navigare principală">
+            <Link to="/caini" className="nav-link">
+              Câini
+            </Link>
+
             {user?.role === "admin" && (
               <Link to="/admin" className="nav-btn nav-btn--admin">
                 Admin

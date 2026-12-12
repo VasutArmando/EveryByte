@@ -4,6 +4,7 @@ import { AdminRoute } from "./routes/AdminRoute";
 import { ClientLayout } from "./layouts/ClientLayout";
 import { AdminLayout } from "./layouts/AdminLayout";
 import { HomePage } from "./features/client/HomePage";
+import { DogsPage } from "./features/client/DogsPage";
 import { DashboardPage } from "./features/admin/DashboardPage";
 import LoginPage from "./features/client/LoginPage";
 import RegisterPage from "./features/client/RegisterPage";
@@ -16,6 +17,7 @@ export default function App() {
           {/* Client Routes */}
           <Route element={<ClientLayout />}>
             <Route path="/" element={<HomePage />} />
+            <Route path="/caini" element={<DogsPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
           </Route>

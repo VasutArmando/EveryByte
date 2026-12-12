@@ -139,22 +139,36 @@ export function HomePage() {
 
   return (
     <div className="home-page">
-      <div className="home-topbar" aria-label="Date de contact rapide">
+      <div
+        className="home-topbar"
+        aria-label="Date de contact rapide"
+        style={{ backgroundColor: "#1f3d34", color: "#f6f1e9" }}
+      >
         <div className="home-wrap home-topbar__inner">
           <div className="home-topbar__group">
-            <span>
-              Telefon: <a href="tel:+40264415788">+0264 415788</a> (în timpul
-              programului de lucru afișat)
+            <span style={{ color: "#f6f1e9" }}>
+              Telefon:{" "}
+              <a href="tel:+40264415788" style={{ color: "#f6f1e9" }}>
+                +0264 415788
+              </a>{" "}
+              (în timpul programului de lucru afișat)
             </span>
-            <span className="home-topbar__sep" aria-hidden="true">
+            <span
+              className="home-topbar__sep"
+              aria-hidden="true"
+              style={{ color: "#f6f1e9" }}
+            >
               |
             </span>
-            <span>Fax: +0372 003500</span>
+            <span style={{ color: "#f6f1e9" }}>Fax: +0372 003500</span>
           </div>
           <div className="home-topbar__group">
-            <span>
+            <span style={{ color: "#f6f1e9" }}>
               Email:{" "}
-              <a href="mailto:cgcfs@domeniulpublicnapoca.ro">
+              <a
+                href="mailto:cgcfs@domeniulpublicnapoca.ro"
+                style={{ color: "#f6f1e9" }}
+              >
                 cgcfs@domeniulpublicnapoca.ro
               </a>
             </span>
@@ -177,7 +191,15 @@ export function HomePage() {
               și vino să îi cunoști pe Strada Bobâlnei, nr. 65, Cluj-Napoca.
             </p>
             <div className="home-hero__actions">
-              <Link className="home-btn home-btn--primary" to="/caini">
+              <Link
+                className="home-btn home-btn--primary"
+                to="/caini"
+                style={{
+                  backgroundColor: "#1f3d34",
+                  borderColor: "#1f3d34",
+                  color: "#f6f1e9",
+                }}
+              >
                 Vezi câinii disponibili
               </Link>
               <a href="#evenimente" className="home-btn home-btn--ghost">
@@ -393,7 +415,14 @@ export function HomePage() {
 
       <footer className="home-footer">
         <div className="home-wrap home-footer__inner">
-          <span>CGCFS Cluj-Napoca · Str. Bobâlnei, nr. 65</span>
+          <div className="home-footer__brand">
+            <img
+              src="/images/logo-cgcfs.jpg"
+              alt="Centrul de Gestionare Câini Fără Stăpân"
+              className="home-footer__logo"
+            />
+            <span>CGCFS Cluj-Napoca · Str. Bobâlnei, nr. 65</span>
+          </div>
           <span>
             Telefon: +0264 415788 · Fax: +0372 003500 ·
             cgcfs@domeniulpublicnapoca.ro

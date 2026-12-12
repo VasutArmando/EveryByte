@@ -445,3 +445,18 @@
     padding: 2.75rem 0;
   }
 }
+
+.home-footer__brand {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.home-footer__logo {
+  width: 112px;
+  height: auto;
+  display: block;
+  filter: brightness(1.06) contrast(1.12);
+  mix-blend-mode: multiply;
+}
