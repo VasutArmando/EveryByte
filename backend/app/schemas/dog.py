@@ -1,5 +1,5 @@
 import re
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from database.models import (AgeGroup, BarkingLevel, CanStayAlone, CoatType, Compatibility,
                              DogSize, EnergyLevel, Sex, SheddingLevel, Temperament, Trainability,
                              YardRequirement)
+
+from app.schemas.media import MediaResponse
 
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 _BIRTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -96,5 +98,6 @@ class DogCreateRequest(DogBase):
 class DogResponse(DogBase):
     id: int
     created_at: datetime
+    media: list[MediaResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)

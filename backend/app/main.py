@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
 from app.routes import auth, dogs
@@ -16,6 +17,10 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(dogs.router)
+
+# Serves uploaded files, e.g. GET /media/dogs/42/3f9c...e1.jpg
+settings.MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
+app.mount(settings.MEDIA_URL, StaticFiles(directory=settings.MEDIA_ROOT), name="media")
 
 
 @app.get("/health", tags=["meta"])
