@@ -16,6 +16,7 @@ dependencies = [
     "pwdlib[argon2]>=0.2",
     "adopt-database",
     "python-multipart>=0.0.32",
+    "google-genai>=2.33.0",
 ]
 
 [project.optional-dependencies]

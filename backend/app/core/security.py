@@ -86,3 +86,16 @@ def get_current_admin(user: User = Depends(get_current_user)) -> User:
     if user.role is not Role.ADMIN:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin privileges required")
     return user
+
+
+def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Like get_current_user, but returns None for anonymous visitors instead of a 401."""
+    if credentials is None:
+        return None
+    try:
+        return get_current_user(credentials, db)
+    except HTTPException:
+        return None
