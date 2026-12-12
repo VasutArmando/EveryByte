@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # PUBLIC_BASE_URL=http://localhost:8000 if the frontend wants absolute URLs.
     PUBLIC_BASE_URL: str = ""
 
+    # ---- Chatbot (Google Gemini). Optional, so the app still starts without a key.
+    GEMINI_API_KEY: str | None = None
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+
     @field_validator("SECRET_KEY")
     @classmethod
     def _secret_long_enough(cls, v: str) -> str:
