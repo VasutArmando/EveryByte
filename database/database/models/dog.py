@@ -25,6 +25,100 @@ class MediaType(str, enum.Enum):
     GIF = "gif"       # animated
 
 
+class AgeGroup(str, enum.Enum):
+    PUPPY = "puppy"              # < 6 months
+    JUNIOR = "junior"            # 6 months - 1 year
+    YOUNG_ADULT = "young_adult"  # 1 - 3 years
+    ADULT = "adult"              # 3 - 7 years
+    SENIOR = "senior"            # 7+ years
+
+
+class Sex(str, enum.Enum):
+    MALE = "male"
+    FEMALE = "female"
+
+
+class DogSize(str, enum.Enum):
+    TOY = "toy"          # < 5 kg / < 25 cm
+    SMALL = "small"      # 5-10 kg / 25-35 cm
+    MEDIUM = "medium"    # 10-25 kg / 35-55 cm
+    LARGE = "large"      # 25-40 kg / 55-65 cm
+    GIANT = "giant"      # > 40 kg / > 65 cm
+
+
+class CoatType(str, enum.Enum):
+    SHORT = "short"
+    MEDIUM = "medium"
+    LONG = "long"
+    WIREHAIRED = "wirehaired"
+    HAIRLESS_HYPOALLERGENIC = "hairless_hypoallergenic"
+
+
+class SheddingLevel(str, enum.Enum):
+    MINIMAL = "minimal"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class Temperament(str, enum.Enum):
+    SHY = "shy"
+    CALM = "calm"
+    FRIENDLY = "friendly"
+    PLAYFUL = "playful"
+    INDEPENDENT = "independent"
+
+
+class EnergyLevel(str, enum.Enum):
+    CALM = "calm"                    # 20-30 min/day
+    LOW = "low"                      # 30-45 min/day
+    MODERATE = "moderate"            # 30-60 min/day
+    ENERGETIC = "energetic"          # 60-90 min/day
+    VERY_ENERGETIC = "very_energetic"  # 60-120 min/day
+
+
+class Trainability(str, enum.Enum):
+    VERY_EASY = "very_easy"
+    EASY = "easy"
+    MODERATE = "moderate"
+    HARD = "hard"
+    STUBBORN = "stubborn"
+
+
+class BarkingLevel(str, enum.Enum):
+    QUIET = "quiet"
+    OCCASIONAL = "occasional"
+    MODERATE = "moderate"
+    FREQUENT = "frequent"
+    VERY_VOCAL = "very_vocal"
+
+
+class Compatibility(str, enum.Enum):
+    ANY_FAMILY = "any_family"      # dogs, cats and children
+    DOGS_AND_KIDS = "dogs_and_kids"  # not tested with cats
+    DOGS_ONLY = "dogs_only"        # no cats, no small children
+    SINGLE_PET = "single_pet"      # only animal in the home
+    ADULTS_ONLY = "adults_only"    # calm household, no small children, no other animals
+
+
+class CanStayAlone(str, enum.Enum):
+    YES_HOURS = "yes_hours"
+    YES_SHORT = "yes_short"
+    NO_SEPARATION_ANXIETY = "no_separation_anxiety"
+    UNKNOWN = "unknown"
+
+
+class YardRequirement(str, enum.Enum):
+    REQUIRED = "required"
+    PREFERRED = "preferred"
+    NOT_REQUIRED = "not_required"
+
+
+def _enum(enum_cls: type[enum.Enum]) -> Enum:
+    """Stored as VARCHAR (not a native Postgres enum) so adding a value never needs ALTER TYPE."""
+    return Enum(enum_cls, native_enum=False, length=30, values_callable=lambda e: [m.value for m in e])
+
+
 dog_traits = Table(
     "dog_traits",
     Base.metadata,
@@ -43,20 +137,48 @@ class Trait(IntPKMixin, Base):
 class Dog(IntPKMixin, TimestampMixin, Base):
     __tablename__ = "dogs"
 
-    box_number: Mapped[str] = mapped_column(String(20))
+    # --- identity / basic info ---
     name: Mapped[str] = mapped_column(String(80))
-    sex: Mapped[str] = mapped_column(String(10))
-    age_months: Mapped[int | None] = mapped_column(Integer)
-    size: Mapped[str | None] = mapped_column(String(20))
-    breed: Mapped[str | None] = mapped_column(String(80))
+    breed: Mapped[str] = mapped_column(String(80))
+    box_number: Mapped[str | None] = mapped_column(String(20))
+    description: Mapped[str | None] = mapped_column(Text)
+    age_group: Mapped[AgeGroup] = mapped_column(_enum(AgeGroup))
+    approx_birth_date: Mapped[str | None] = mapped_column(String(7))  # "YYYY-MM"
+    size: Mapped[DogSize] = mapped_column(_enum(DogSize))
+    sex: Mapped[Sex] = mapped_column(_enum(Sex))
+    coat_type: Mapped[CoatType] = mapped_column(_enum(CoatType))
+    shedding_level: Mapped[SheddingLevel] = mapped_column(_enum(SheddingLevel))
+
+    # --- medical status & documents ---
+    is_neutered: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_microchipped: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_vaccinated: Mapped[bool] = mapped_column(Boolean, default=False)
+    has_special_medical_needs: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # --- personality & behavior ---
+    temperament: Mapped[Temperament] = mapped_column(_enum(Temperament))
+    energy_level: Mapped[EnergyLevel] = mapped_column(_enum(EnergyLevel))
+    trainability: Mapped[Trainability] = mapped_column(_enum(Trainability))
+    barking_level: Mapped[BarkingLevel] = mapped_column(_enum(BarkingLevel))
+    leash_trained: Mapped[bool] = mapped_column(Boolean, default=False)
+    car_trained: Mapped[bool] = mapped_column(Boolean, default=False)
+    food_aggression: Mapped[bool] = mapped_column(Boolean, default=False)
+    prey_drive: Mapped[bool] = mapped_column(Boolean, default=False)
+    other_behavioral_issues: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # --- home situation & compatibility ---
+    compatibility: Mapped[Compatibility] = mapped_column(_enum(Compatibility))
+    can_stay_alone: Mapped[CanStayAlone] = mapped_column(_enum(CanStayAlone))
+    yard_requirement: Mapped[YardRequirement] = mapped_column(_enum(YardRequirement))
+    can_climb_stairs: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    # --- shelter workflow ---
     status: Mapped[DogStatus] = mapped_column(
         Enum(DogStatus, native_enum=False, length=20, values_callable=lambda e: [m.value for m in e]),
         default=DogStatus.AVAILABLE,
         index=True,
     )
-    sterilized: Mapped[bool] = mapped_column(Boolean, default=False)
     intake_date: Mapped[date | None] = mapped_column(Date)
-    description: Mapped[str | None] = mapped_column(Text)
 
     # Children owned by the dog: removing a dog (or an item from the list) deletes them.
     media: Mapped[list["DogMedia"]] = relationship(
