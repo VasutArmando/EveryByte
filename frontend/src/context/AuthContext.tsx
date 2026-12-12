@@ -1,39 +1,62 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useState } from "react";
+import type { ReactNode } from "react";
 import type { User } from "../types";
 
-interface AuthContextType {
+interface AuthContextValue {
   user: User | null;
-  login: (user: User) => void;
+  token: string | null;
+  login: (nextUser: User, nextToken?: string) => void;
   logout: () => void;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+const USER_KEY = "auth_user";
+const TOKEN_KEY = "auth_token";
 
-// TODO: Change back to `null` once FastAPI login is wired up
-const MOCK_ADMIN: User = {
-  id: 1,
-  email: "admin@test.com",
-  full_name: "Test Admin",
-  role: "admin",
-};
+function readStoredUser(): User | null {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
+}
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(MOCK_ADMIN);
+  const [user, setUser] = useState<User | null>(() => readStoredUser());
+  const [token, setToken] = useState<string | null>(() =>
+    localStorage.getItem(TOKEN_KEY)
+  );
 
-  const login = (userData: User) => setUser(userData);
-  const logout = () => setUser(null);
+  function login(nextUser: User, nextToken?: string) {
+    setUser(nextUser);
+    localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
+    if (nextToken) {
+      setToken(nextToken);
+      localStorage.setItem(TOKEN_KEY, nextToken);
+    }
+  }
+
+  function logout() {
+    setUser(null);
+    setToken(null);
+    localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+  }
 
   return (
-    <AuthContext.Provider value={{ user, login, logout }}>
+    <AuthContext.Provider value={{ user, token, login, logout }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
-export function useAuth() {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error("useAuth must be used inside an AuthProvider");
+// eslint-disable-next-line react-refresh/only-export-components
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error("useAuth trebuie folosit în interiorul lui AuthProvider.");
   }
-  return context;
+  return ctx;
 }
