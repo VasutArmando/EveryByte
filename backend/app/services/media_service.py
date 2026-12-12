@@ -151,6 +151,23 @@ def add_media(db: Session, dog_id: int, uploads: list[UploadFile]) -> list[DogMe
     return items
 
 
+def list_media(db: Session, dog_id: int, media_type: MediaType | None = None) -> list[DogMedia]:
+    """In display order (sort_order, then id)."""
+    if db.get(Dog, dog_id) is None:
+        raise DogNotFound(dog_id)
+    query = select(DogMedia).where(DogMedia.dog_id == dog_id)
+    if media_type is not None:
+        query = query.where(DogMedia.media_type == media_type)
+    return list(db.scalars(query.order_by(DogMedia.sort_order, DogMedia.id)).all())
+
+
+def get_media(db: Session, dog_id: int, media_id: int) -> DogMedia:
+    item = db.get(DogMedia, media_id)
+    if item is None or item.dog_id != dog_id:
+        raise MediaNotFound(media_id)
+    return item
+
+
 def delete_media(db: Session, dog_id: int, media_id: int) -> None:
     """If the deleted item was the primary image, the next image (by sort_order) takes over."""
     item = db.get(DogMedia, media_id)

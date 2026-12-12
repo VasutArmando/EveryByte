@@ -142,6 +142,8 @@ class Dog(IntPKMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(80))
     breed: Mapped[str] = mapped_column(String(80))
     box_number: Mapped[str | None] = mapped_column(String(20))
+    # Shelter registration / tag number shown on the public site ("Nr. identificare"), e.g. "T 21293".
+    identification_number: Mapped[str | None] = mapped_column(String(30), unique=True)
     description: Mapped[str | None] = mapped_column(Text)
     age_group: Mapped[AgeGroup] = mapped_column(_enum(AgeGroup))
     approx_birth_date: Mapped[str | None] = mapped_column(String(7))  # "YYYY-MM"
@@ -149,12 +151,16 @@ class Dog(IntPKMixin, TimestampMixin, Base):
     sex: Mapped[Sex] = mapped_column(_enum(Sex))
     coat_type: Mapped[CoatType] = mapped_column(_enum(CoatType))
     shedding_level: Mapped[SheddingLevel] = mapped_column(_enum(SheddingLevel))
+    # Colour / distinguishing marks ("Semnalmente"), e.g. "Alb cu pete negre".
+    markings: Mapped[str | None] = mapped_column(String(120))
 
     # --- medical status & documents ---
     is_neutered: Mapped[bool] = mapped_column(Boolean, default=False)
     is_microchipped: Mapped[bool] = mapped_column(Boolean, default=False)
     is_vaccinated: Mapped[bool] = mapped_column(Boolean, default=False)
     has_special_medical_needs: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Vet's short verdict ("Starea medicală"), e.g. "Clinic sănătos".
+    medical_status: Mapped[str | None] = mapped_column(String(120))
 
     # --- personality & behavior ---
     temperament: Mapped[Temperament] = mapped_column(_enum(Temperament))
@@ -179,7 +185,9 @@ class Dog(IntPKMixin, TimestampMixin, Base):
         default=DogStatus.AVAILABLE,
         index=True,
     )
-    intake_date: Mapped[date | None] = mapped_column(Date)
+    intake_date: Mapped[date | None] = mapped_column(Date)  # capture date ("Data capturării")
+    # Where the dog was found ("Locul capturării"), e.g. "Sopor".
+    capture_location: Mapped[str | None] = mapped_column(String(120))
 
     # Children owned by the dog: removing a dog (or an item from the list) deletes them.
     media: Mapped[list["DogMedia"]] = relationship(
