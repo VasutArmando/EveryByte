@@ -1,15 +1,18 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, computed_field
 
 from app.schemas.dog import DogSummary
-from database.models import RequestStatus  # "pending" | "approved" | "rejected"
+from database.models import DogStatus, RequestStatus  # "pending" | "approved" | "rejected"
 
 
 class VisitStatus(str, Enum):
     """Values stored in visits.status (a plain string column in the DB)."""
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
     SCHEDULED = "scheduled"
     COMPLETED = "completed"
     CANCELLED = "cancelled"
@@ -19,13 +22,14 @@ class UserBrief(BaseModel):
     id: int
     full_name: str
     email: str
+    phone: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
 
 class DogBrief(BaseModel):
     id: int
-    name: str
+    name: str | None = None
     box_number: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -73,10 +77,21 @@ class AdoptionRequestResponse(BaseModel):
     status: RequestStatus
     message: str | None
     created_at: datetime
+    updated_at: datetime
     dog: DogSummary
     user: UserBrief
     reviewed_by_id: int | None
     visits: list[VisitResponse] = Field(default_factory=list)
+
+    @computed_field
+    @property
+    def reservation_expires_at(self) -> datetime | None:
+        if self.status is not RequestStatus.APPROVED or self.dog.status is not DogStatus.RESERVED:
+            return None
+        active_statuses = {VisitStatus.PENDING, VisitStatus.APPROVED, VisitStatus.SCHEDULED}
+        if any(v.status in active_statuses for v in self.visits):
+            return None
+        return self.updated_at + timedelta(days=7)
 
     model_config = ConfigDict(from_attributes=True)
 

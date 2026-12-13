@@ -124,7 +124,7 @@ def review_request(
 @requests_router.delete(
     "/{request_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Withdraw my pending request (the applicant)",
+    summary="Withdraw my pending request (applicant) or delete any request (admin)",
     responses={**_LOGIN, 403: {"description": "Not your request"},
                404: {"description": "Not found (or not yours)"},
                409: {"description": "Already reviewed"}},

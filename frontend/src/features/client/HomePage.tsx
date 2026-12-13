@@ -1,18 +1,13 @@
-import { useState } from "react";
+import axios from "axios";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { getApiErrorMessage, resolveMediaUrl } from "../../api/axios";
+import { fetchEvents } from "../../api/events.api";
+import { fetchStories } from "../../api/stories.api";
+import type { ShelterEvent, SuccessStory } from "../../types";
 import "./home.css";
 
 type AboutTab = "cine-suntem" | "misiune" | "istoric";
-
-interface ShelterEvent {
-  id: string;
-  dateLabel: string;
-  tag: string;
-  location?: string;
-  title: string;
-  paragraphs: string[];
-  contact?: string;
-}
 
 const HERO_IMAGE = "/images/caine-boxa-hero.jpg";
 const ABOUT_IMAGE = "/images/caine-boxa-despre.jpg";
@@ -23,86 +18,20 @@ const TAB_LABELS: { id: AboutTab; label: string }[] = [
   { id: "istoric", label: "Context instituțional" },
 ];
 
-const SHELTER_EVENTS: ShelterEvent[] = [
-  {
-    id: "sterilizare-2026",
-    dateLabel: "2026",
-    tag: "Campanie activă",
-    location: "Cluj-Napoca",
-    title:
-      "Program multianual de sterilizare a pisicilor de rasă comună și a metișilor",
-    paragraphs: [
-      "Prin HCL nr. 68/16.02.2026 a fost aprobat Programul multianual de sterilizare a pisicilor de rasă comună și a metișilor fără stăpân de pe raza municipiului Cluj-Napoca. Pentru anul 2026 a fost alocată din bugetul local suma de 123.900 lei (fără TVA), care acoperă anestezia, intervenția de sterilizare, tratamentul postoperator și cazarea pentru minimum o noapte în perioada postoperatorie.",
-      "Domeniul Public Napoca a contractat serviciile de sterilizare prin contractul nr. 18/17.03.2026 cu SC Healthy Pet Center SRL, iar capturarea și transportul sunt realizate cu sprijinul voluntarilor Asociației Nuca Animal Welfare.",
-    ],
-    contact:
-      "Sesizări: +40 724 534 425 (luni–vineri, 09:00–17:00) · asociatia_nuca@yahoo.com",
-  },
-  {
-    id: "adopta-2026",
-    dateLabel: "2026-05-02",
-    tag: "Proiect de adopție",
-    location: "Cluj-Napoca",
-    title: "Adoptă un prieten pe viață!",
-    paragraphs: [
-      "Prin HCL 69/16.02.2026 a fost aprobat proiectul „ADOPTĂ UN PRIETEN PE VIAȚĂ” și încheierea unui protocol de cooperare între Municipiul Cluj-Napoca, Domeniul Public Napoca SA – Centrul de gestionare câini fără stăpân, Clubul Sportiv Universitatea Cluj, Asociația Sportivă Fotbal Club Universitatea Cluj, ACS U-BT Cluj-Napoca, Sala Polivalentă SA – BT Arena Cluj, Direcția Județeană pentru Sport și Tinere Cluj și Inspectoratul de Poliție Județean Cluj – Biroul Protecția Animalelor.",
-      "Scopul proiectului este promovarea adopției câinilor fără stăpân din adăpostul public și informarea comunității privind importanța sterilizării ca modalitate de prevenție a înmulțirii necontrolate. Sportivii cluburilor clujene partenere promovează câinii din adăpost și încurajează comportamente responsabile față de animale.",
-    ],
-  },
-  {
-    id: "sterilizare-2024",
-    dateLabel: "2024",
-    tag: "Arhivă 2024",
-    location: "Cluj-Napoca",
-    title:
-      "Programul multianual de sterilizare a pisicilor de rasă comună și a metișilor (etapa 2024)",
-    paragraphs: [
-      "Prin HCL nr. 682/11.10.2024 a fost aprobat Programul multianual de sterilizare pentru pisicile de rasă comună și metișii fără stăpân din municipiul Cluj-Napoca, cu o alocare pe anul 2024 de 35.000 lei (fără TVA) din bugetul local pentru anestezie, operația de sterilizare, tratament postoperator și cel puțin o noapte de cazare.",
-      "Serviciile au fost contractate de RADP Cluj-Napoca prin contractul nr. 135/24.10.2024 cu SC Healthy Pet Center SRL, cu implicarea voluntarilor asociației Nuca Animal Welfare pentru capturare și transport la cabinet.",
-    ],
-    contact:
-      "Sesizări: +40 724 534 425 (luni–vineri, 09:00–17:00) · asociatia_nuca@yahoo.com",
-  },
-  {
-    id: "ziua-animalelor-2024",
-    dateLabel: "2024-04-04",
-    tag: "Arhivă 2024",
-    location: "Str. Bobâlnei, nr. 65",
-    title: "Ziua internațională a animalelor fără stăpân",
-    paragraphs: [
-      "Cu ocazia Zilei Internaționale a Animalelor fără Stăpân, centrul de pe strada Bobâlnei nr. 65 a fost deschis în data de 04.04.2024 între orele 10:00 și 20:00, precum și sâmbătă, 6 aprilie, între orele 10:00 și 14:00, pentru întâlnirea cu câinii din adăpost și adopție.",
-    ],
-  },
-  {
-    id: "ziua-animalelor-2018",
-    dateLabel: "2018-04-04",
-    tag: "Arhivă 2018",
-    location: "Str. Bobâlnei, nr. 65",
-    title: "Ziua internațională a animalelor fără stăpân",
-    paragraphs: [
-      "În data de 04.04.2018 (program 10:00–20:00), la centru erau adăpostiți 280 de câini fără stăpân. Evenimentul a fost organizat în colaborare cu Asociația de protecție a animalelor NUCA, care a oferit un kit de adopție cadou tuturor câinilor adoptați în ziua respectivă.",
-    ],
-  },
-  {
-    id: "ziua-animalelor-2017",
-    dateLabel: "2017-04-04",
-    tag: "Arhivă 2017",
-    location: "Cluj-Napoca, Str. Bobâlnei, nr. 65",
-    title: "Ziua internațională a animalelor fără stăpân",
-    paragraphs: [
-      "În data de 04.04.2017, între orele 10:00 și 20:00, centrul a fost deschis în colaborare cu ONG-uri de protecția animalelor din Cluj, care au oferit un cadou la adoptarea unui câine. La acel moment, 200 de câini așteptau în adăpost o familie.",
-    ],
-  },
-  {
-    id: "inaugurare-2014",
-    dateLabel: "2014-08-13",
-    tag: "Arhivă 2014",
-    location: "Cluj-Napoca",
-    title:
-      "Inaugurarea unui nou adăpost de 60 locuri a Centrului de Gestionare a Câinilor fără Stăpân",
-    paragraphs: [],
-  },
-];
+function formatEventDate(ev: ShelterEvent): string {
+  if (ev.date_label) return ev.date_label;
+  const parsed = new Date(ev.starts_at);
+  if (Number.isNaN(parsed.getTime())) return ev.starts_at;
+  return parsed.toISOString().slice(0, 10);
+}
+
+function splitParagraphs(description: string | null): string[] {
+  if (!description) return [];
+  return description
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
 
 function ShelterPhoto({
   src,
@@ -129,13 +58,77 @@ function ShelterPhoto({
   return <img src={src} alt={alt} onError={() => setMissing(true)} />;
 }
 
+function StoryPhoto({ story }: { story: SuccessStory }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const candidates = [
+    story.dog.primary_gif?.url,
+    story.dog.primary_image?.url,
+  ]
+    .map((u) => resolveMediaUrl(u))
+    .filter((u): u is string => Boolean(u));
+  const src = candidates.find((u) => !failed.includes(u));
+  const label = story.dog.box_number
+    ? `Boxa ${story.dog.box_number}`
+    : story.dog.name || `Câine #${story.dog.id}`;
+
+  if (!src) {
+    return (
+      <div className="home-story__fallback">
+        <strong>{label}</strong>
+        <span>{story.dog.breed}</span>
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={story.title}
+      loading="lazy"
+      onError={() => setFailed((prev) => [...prev, src])}
+    />
+  );
+}
+
 export function HomePage() {
   const [activeTab, setActiveTab] = useState<AboutTab>("cine-suntem");
   const [showAllEvents, setShowAllEvents] = useState(false);
+  const [events, setEvents] = useState<ShelterEvent[]>([]);
+  const [eventsLoaded, setEventsLoaded] = useState(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [stories, setStories] = useState<SuccessStory[]>([]);
+  const [storiesLoaded, setStoriesLoaded] = useState(false);
 
-  const visibleEvents = showAllEvents
-    ? SHELTER_EVENTS
-    : SHELTER_EVENTS.slice(0, 2);
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetchEvents({ limit: 50 }, controller.signal)
+      .then((res) => {
+        setEvents(res.items);
+        setEventsError(null);
+        setEventsLoaded(true);
+      })
+      .catch((err) => {
+        if (axios.isCancel(err)) return;
+        setEventsError(
+          getApiErrorMessage(err, "Nu s-au putut încărca evenimentele.")
+        );
+        setEventsLoaded(true);
+      });
+
+    fetchStories(false, controller.signal)
+      .then((res) => {
+        setStories(res.items);
+        setStoriesLoaded(true);
+      })
+      .catch((err) => {
+        if (axios.isCancel(err)) return;
+        setStoriesLoaded(true);
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  const visibleEvents = showAllEvents ? events : events.slice(0, 2);
 
   return (
     <div className="home-page">
@@ -308,46 +301,120 @@ export function HomePage() {
               <span className="home-kicker">Calendar și anunțuri publice</span>
               <h2 className="home-section__title">Evenimente și campanii</h2>
             </div>
-            <button
-              type="button"
-              className="home-btn home-btn--ghost"
-              onClick={() => setShowAllEvents((prev) => !prev)}
-            >
-              {showAllEvents
-                ? "Arată doar evenimentele din 2026"
-                : `Vezi toate evenimentele (${SHELTER_EVENTS.length})`}
-            </button>
+            {events.length > 2 && (
+              <button
+                type="button"
+                className="home-btn home-btn--ghost"
+                onClick={() => setShowAllEvents((prev) => !prev)}
+              >
+                {showAllEvents
+                  ? "Arată doar ultimele 2 evenimente"
+                  : `Vezi toate evenimentele (${events.length})`}
+              </button>
+            )}
           </div>
 
-          <div className="home-events-list">
-            {visibleEvents.map((ev) => (
-              <article key={ev.id} className="home-event">
-                <div className="home-event__aside">
-                  <span className="home-event__date">{ev.dateLabel}</span>
-                  {ev.location && (
-                    <span className="home-event__place">{ev.location}</span>
-                  )}
-                </div>
+          {!eventsLoaded && (
+            <p className="home-copy">Se încarcă evenimentele...</p>
+          )}
 
-                <div>
-                  <span className="home-event__tag">{ev.tag}</span>
-                  <h3 className="home-event__title">{ev.title}</h3>
-                  {ev.paragraphs.map((text, index) => (
-                    <p key={index} className="home-copy">
-                      {text}
-                    </p>
-                  ))}
-                  {ev.contact && (
-                    <p className="home-event__meta">{ev.contact}</p>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
+          {eventsLoaded && eventsError && (
+            <p className="home-copy" role="alert">
+              {eventsError}
+            </p>
+          )}
+
+          {eventsLoaded && !eventsError && events.length === 0 && (
+            <p className="home-copy">
+              Nu există evenimente publicate momentan.
+            </p>
+          )}
+
+          {eventsLoaded && !eventsError && visibleEvents.length > 0 && (
+            <div className="home-events-list">
+              {visibleEvents.map((ev) => {
+                const paragraphs = splitParagraphs(ev.description);
+                return (
+                  <article key={ev.id} className="home-event">
+                    <div className="home-event__aside">
+                      <span className="home-event__date">
+                        {formatEventDate(ev)}
+                      </span>
+                      {ev.location && (
+                        <span className="home-event__place">{ev.location}</span>
+                      )}
+                    </div>
+
+                    <div>
+                      {ev.tag && <span className="home-event__tag">{ev.tag}</span>}
+                      <h3 className="home-event__title">{ev.title}</h3>
+                      {paragraphs.map((text, index) => (
+                        <p key={index} className="home-copy">
+                          {text}
+                        </p>
+                      ))}
+                      {ev.contact && (
+                        <p className="home-event__meta">{ev.contact}</p>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 
-      <section className="home-section home-section--alt" id="program">
+      <section className="home-section home-section--alt" id="povesti">
+        <div className="home-wrap">
+          <div className="home-section__head">
+            <div>
+              <span className="home-kicker">Câini adoptați</span>
+              <h2 className="home-section__title">Povești de succes</h2>
+            </div>
+            <Link to="/caini" className="home-btn home-btn--ghost">
+              Adoptă și tu un prieten →
+            </Link>
+          </div>
+
+          {!storiesLoaded ? (
+            <p className="home-copy">Se încarcă poveștile de succes...</p>
+          ) : stories.length === 0 ? (
+            <p className="home-copy">
+              Primele povești ale câinilor adoptați vor fi publicate în curând.
+            </p>
+          ) : (
+            <div className="home-stories-grid">
+              {stories.map((story) => {
+                const dogLabel = story.dog.box_number
+                  ? `Boxa ${story.dog.box_number}`
+                  : story.dog.name || `Câine #${story.dog.id}`;
+                return (
+                  <article key={story.id} className="home-story">
+                    <div className="home-story__media">
+                      <StoryPhoto story={story} />
+                      <span className="home-story__badge">Adoptat</span>
+                    </div>
+                    <div className="home-story__body">
+                      <span className="home-story__dog">
+                        {dogLabel}
+                        {story.dog.name && story.dog.box_number
+                          ? ` · ${story.dog.name}`
+                          : ""}{" "}
+                        · {story.dog.breed}
+                      </span>
+                      <h3 className="home-story__title">{story.title}</h3>
+                      <p className="home-story__text">{story.body}</p>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="home-section" id="program">
         <div className="home-wrap">
           <span className="home-kicker">Vizite și contact</span>
           <h2 className="home-section__title">Program cu publicul</h2>
@@ -417,7 +484,7 @@ export function HomePage() {
         <div className="home-wrap home-footer__inner">
           <div className="home-footer__brand">
             <img
-              src="/images/logo-cgcfs.jpg"
+              src="/images/logo-cgcfs.png"
               alt="Centrul de Gestionare Câini Fără Stăpân"
               className="home-footer__logo"
             />

@@ -4,9 +4,13 @@ import type {
   DogCreatePayload,
   DogListParams,
   DogListResponse,
+  DogMatchRequest,
+  DogMatchResponse,
   DogMedia,
   DogUpdatePayload,
   MediaType,
+  MedicalRecord,
+  MedicalRecordCreatePayload,
 } from "../types";
 
 export async function fetchDogs(
@@ -98,4 +102,53 @@ export async function deleteDogMedia(
   mediaId: number
 ): Promise<void> {
   await api.delete(`/dogs/${dogId}/media/${mediaId}`);
+}
+
+export async function matchDogs(
+  payload: DogMatchRequest,
+  limit = 12
+): Promise<DogMatchResponse> {
+  const { data } = await api.post<DogMatchResponse>(
+    `/dogs/match?limit=${limit}`,
+    payload
+  );
+  return data;
+}
+
+export async function generateDogSocialCaption(
+  dogId: number
+): Promise<{ caption: string; source: "ai" | "template" }> {
+  const { data } = await api.post<{ caption: string; source: "ai" | "template" }>(
+    `/dogs/${dogId}/social-caption`
+  );
+  return data;
+}
+
+export async function fetchDogMedicalRecords(
+  dogId: number,
+  signal?: AbortSignal
+): Promise<MedicalRecord[]> {
+  const { data } = await api.get<MedicalRecord[]>(
+    `/dogs/${dogId}/medical-records`,
+    { signal }
+  );
+  return data;
+}
+
+export async function createDogMedicalRecord(
+  dogId: number,
+  payload: MedicalRecordCreatePayload
+): Promise<MedicalRecord> {
+  const { data } = await api.post<MedicalRecord>(
+    `/dogs/${dogId}/medical-records`,
+    payload
+  );
+  return data;
+}
+
+export async function deleteDogMedicalRecord(
+  dogId: number,
+  recordId: number
+): Promise<void> {
+  await api.delete(`/dogs/${dogId}/medical-records/${recordId}`);
 }

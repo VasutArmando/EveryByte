@@ -17,6 +17,7 @@ from app.schemas.adoption import (AdoptionRequestCreate, AdoptionRequestReview, 
 from database.models import AdoptionRequest, Dog, DogStatus, RequestStatus, Role, User, Visit
 
 MAX_DAYS_AHEAD = 60
+RESERVATION_EXPIRY_DAYS = 7
 
 
 class NotFound(Exception):          # -> 404 (also used when the user may not see the item)
@@ -51,8 +52,49 @@ def _request_query():
     )
 
 
+_ACTIVE_VISIT_STATUSES = (
+    VisitStatus.PENDING.value,
+    VisitStatus.APPROVED.value,
+    VisitStatus.SCHEDULED.value,
+)
+
+
+def expire_stale_reservations(db: Session) -> int:
+    """Releases dogs whose approved adoption request has not been completed within
+    RESERVATION_EXPIRY_DAYS (7 days) AND has no active upcoming visit reservation."""
+    now = _now()
+    cutoff = now - timedelta(days=RESERVATION_EXPIRY_DAYS)
+    stale = db.scalars(
+        select(AdoptionRequest)
+        .join(AdoptionRequest.dog)
+        .where(
+            AdoptionRequest.status == RequestStatus.APPROVED,
+            Dog.status == DogStatus.RESERVED,
+            AdoptionRequest.updated_at <= cutoff,
+        )
+        .options(selectinload(AdoptionRequest.dog), selectinload(AdoptionRequest.visits))
+    ).all()
+    if not stale:
+        return 0
+    expired = 0
+    for req in stale:
+        has_active_visit = any(
+            v.status in _ACTIVE_VISIT_STATUSES and v.scheduled_at > now
+            for v in req.visits
+        )
+        if has_active_visit:
+            continue
+        req.status = RequestStatus.REJECTED
+        req.dog.status = DogStatus.AVAILABLE
+        expired += 1
+    if expired:
+        db.commit()
+    return expired
+
+
 # ------------------------------------------------------------------ requests
 def create_request(db: Session, user: User, data: AdoptionRequestCreate) -> AdoptionRequest:
+    expire_stale_reservations(db)
     dog = db.get(Dog, data.dog_id)
     if dog is None:
         raise NotFound("Dog not found")
@@ -74,6 +116,7 @@ def create_request(db: Session, user: User, data: AdoptionRequestCreate) -> Adop
 
 
 def get_request(db: Session, user: User, request_id: int) -> AdoptionRequest:
+    expire_stale_reservations(db)
     request = db.scalar(_request_query().where(AdoptionRequest.id == request_id))
     if request is None or (request.user_id != user.id and not _is_admin(user)):
         raise NotFound("Adoption request not found")  # 404, not 403: don't reveal others' requests
@@ -81,9 +124,14 @@ def get_request(db: Session, user: User, request_id: int) -> AdoptionRequest:
 
 
 def list_my_requests(db: Session, user: User) -> list[AdoptionRequest]:
+    expire_stale_reservations(db)
     return list(db.scalars(
         _request_query()
-        .where(AdoptionRequest.user_id == user.id)
+        .join(AdoptionRequest.dog)
+        .where(
+            AdoptionRequest.user_id == user.id,
+            Dog.status != DogStatus.ADOPTED,
+        )
         .order_by(AdoptionRequest.created_at.desc(), AdoptionRequest.id.desc())
     ).all())
 
@@ -92,6 +140,7 @@ def list_requests(
     db: Session, *, status: RequestStatus | None = None, dog_id: int | None = None,
     limit: int = 20, offset: int = 0,
 ) -> tuple[list[AdoptionRequest], int]:
+    expire_stale_reservations(db)
     filters = []
     if status is not None:
         filters.append(AdoptionRequest.status == status)
@@ -130,12 +179,21 @@ def review_request(
 
     request.status = data.status
     request.reviewed_by_id = admin.id
+    request.updated_at = _now()
     db.commit()
     return get_request(db, admin, request_id)
 
 
 def withdraw_request(db: Session, user: User, request_id: int) -> None:
     request = get_request(db, user, request_id)
+    if _is_admin(user):
+        # Admins can delete any request; if it was holding a dog reserved, release the dog.
+        if request.status is RequestStatus.APPROVED and request.dog.status is DogStatus.RESERVED:
+            request.dog.status = DogStatus.AVAILABLE
+        db.delete(request)
+        db.commit()
+        return
+
     if request.user_id != user.id:
         raise Forbidden("Only the applicant can withdraw a request")
     if request.status is not RequestStatus.PENDING:
@@ -164,12 +222,13 @@ def schedule_visit(db: Session, user: User, request_id: int, data: VisitCreate) 
     when = _check_time(data.scheduled_at)
     upcoming = db.scalar(select(Visit.id).where(
         Visit.request_id == request.id,
-        Visit.status == VisitStatus.SCHEDULED.value,
+        Visit.status.in_(_ACTIVE_VISIT_STATUSES),
         Visit.scheduled_at > _now(),
     ))
     if upcoming:
         raise Conflict("This request already has an upcoming visit; reschedule or cancel it first")
-    visit = Visit(request_id=request.id, scheduled_at=when, status=VisitStatus.SCHEDULED.value)
+    initial_status = VisitStatus.APPROVED.value if _is_admin(user) else VisitStatus.PENDING.value
+    visit = Visit(request_id=request.id, scheduled_at=when, status=initial_status)
     db.add(visit)
     db.commit()
     return _get_visit(db, visit.id)
@@ -220,7 +279,7 @@ def update_visit(db: Session, user: User, visit_id: int, data: VisitUpdate) -> V
     changes = data.model_dump(exclude_unset=True)
     if not _is_admin(user) and changes != {"status": VisitStatus.CANCELLED}:
         raise Forbidden('Applicants can only cancel a visit: send {"status": "cancelled"}')
-    if visit.status != VisitStatus.SCHEDULED.value:
+    if visit.status not in _ACTIVE_VISIT_STATUSES:
         raise Conflict(f"This visit is already {visit.status}")
     if changes.get("scheduled_at") is not None:
         visit.scheduled_at = _check_time(changes["scheduled_at"])

@@ -139,7 +139,7 @@ class Dog(IntPKMixin, TimestampMixin, Base):
     __tablename__ = "dogs"
 
     # --- identity / basic info ---
-    name: Mapped[str] = mapped_column(String(80))
+    name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     breed: Mapped[str] = mapped_column(String(80))
     box_number: Mapped[str | None] = mapped_column(String(20))
     # Shelter registration / tag number shown on the public site ("Nr. identificare"), e.g. "T 21293".
@@ -149,35 +149,35 @@ class Dog(IntPKMixin, TimestampMixin, Base):
     approx_birth_date: Mapped[str | None] = mapped_column(String(7))  # "YYYY-MM"
     size: Mapped[DogSize] = mapped_column(_enum(DogSize))
     sex: Mapped[Sex] = mapped_column(_enum(Sex))
-    coat_type: Mapped[CoatType] = mapped_column(_enum(CoatType))
-    shedding_level: Mapped[SheddingLevel] = mapped_column(_enum(SheddingLevel))
+    coat_type: Mapped[CoatType | None] = mapped_column(_enum(CoatType), nullable=True)
+    shedding_level: Mapped[SheddingLevel | None] = mapped_column(_enum(SheddingLevel), nullable=True)
     # Colour / distinguishing marks ("Semnalmente"), e.g. "Alb cu pete negre".
     markings: Mapped[str | None] = mapped_column(String(120))
 
     # --- medical status & documents ---
-    is_neutered: Mapped[bool] = mapped_column(Boolean, default=False)
-    is_microchipped: Mapped[bool] = mapped_column(Boolean, default=False)
-    is_vaccinated: Mapped[bool] = mapped_column(Boolean, default=False)
-    has_special_medical_needs: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_neutered: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    is_microchipped: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    is_vaccinated: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    has_special_medical_needs: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     # Vet's short verdict ("Starea medicală"), e.g. "Clinic sănătos".
     medical_status: Mapped[str | None] = mapped_column(String(120))
 
     # --- personality & behavior ---
-    temperament: Mapped[Temperament] = mapped_column(_enum(Temperament))
-    energy_level: Mapped[EnergyLevel] = mapped_column(_enum(EnergyLevel))
-    trainability: Mapped[Trainability] = mapped_column(_enum(Trainability))
-    barking_level: Mapped[BarkingLevel] = mapped_column(_enum(BarkingLevel))
-    leash_trained: Mapped[bool] = mapped_column(Boolean, default=False)
-    car_trained: Mapped[bool] = mapped_column(Boolean, default=False)
-    food_aggression: Mapped[bool] = mapped_column(Boolean, default=False)
-    prey_drive: Mapped[bool] = mapped_column(Boolean, default=False)
-    other_behavioral_issues: Mapped[bool] = mapped_column(Boolean, default=False)
+    temperament: Mapped[Temperament | None] = mapped_column(_enum(Temperament), nullable=True)
+    energy_level: Mapped[EnergyLevel | None] = mapped_column(_enum(EnergyLevel), nullable=True)
+    trainability: Mapped[Trainability | None] = mapped_column(_enum(Trainability), nullable=True)
+    barking_level: Mapped[BarkingLevel | None] = mapped_column(_enum(BarkingLevel), nullable=True)
+    leash_trained: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    car_trained: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    food_aggression: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    prey_drive: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    other_behavioral_issues: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
 
     # --- home situation & compatibility ---
-    compatibility: Mapped[Compatibility] = mapped_column(_enum(Compatibility))
-    can_stay_alone: Mapped[CanStayAlone] = mapped_column(_enum(CanStayAlone))
-    yard_requirement: Mapped[YardRequirement] = mapped_column(_enum(YardRequirement))
-    can_climb_stairs: Mapped[bool] = mapped_column(Boolean, default=True)
+    compatibility: Mapped[Compatibility | None] = mapped_column(_enum(Compatibility), nullable=True)
+    can_stay_alone: Mapped[CanStayAlone | None] = mapped_column(_enum(CanStayAlone), nullable=True)
+    yard_requirement: Mapped[YardRequirement | None] = mapped_column(_enum(YardRequirement), nullable=True)
+    can_climb_stairs: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
 
     # --- shelter workflow ---
     status: Mapped[DogStatus] = mapped_column(
@@ -222,6 +222,16 @@ class Dog(IntPKMixin, TimestampMixin, Base):
     def primary_image(self) -> "DogMedia | None":
         images = self.images
         return next((m for m in images if m.is_primary), images[0] if images else None)
+
+    @property
+    def primary_gif(self) -> "DogMedia | None":
+        gifs = self.gifs
+        return next((m for m in gifs if m.is_primary), gifs[0] if gifs else None)
+
+    @property
+    def primary_audio(self) -> "DogMedia | None":
+        audio = self.audio
+        return audio[0] if audio else None
 
 
 class DogMedia(IntPKMixin, TimestampMixin, Base):

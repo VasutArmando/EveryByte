@@ -103,14 +103,13 @@ body,
 
 .site-brand__mark img {
   position: absolute;
-  width: 112px;
-  height: 112px;
+  width: 58px;
+  height: 58px;
   max-width: none;
   left: 50%;
-  top: -22px;
+  top: -1px;
   transform: translateX(-50%);
-  filter: brightness(1.06) contrast(1.12);
-  mix-blend-mode: multiply;
+  object-fit: contain;
   pointer-events: none;
 }
 
@@ -488,5 +487,73 @@ body,
   .nav-btn {
     padding: 0.45rem 0.9rem;
     font-size: 0.84rem;
+  }
+}
+
+/* Mobile responsive hamburger navbar */
+.site-nav__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.site-nav__burger {
+  display: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 880px) {
+  .site-nav__inner {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0.6rem 1.1rem;
+    gap: 0;
+  }
+
+  .site-nav__bar {
+    width: 100%;
+  }
+
+  .site-nav__burger {
+    display: inline-flex;
+  }
+
+  .site-nav__links {
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.45rem;
+    padding-top: 0.85rem;
+    margin-top: 0.65rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .site-nav__links--open {
+    display: flex;
+  }
+
+  .site-nav__links .nav-link,
+  .site-nav__links .nav-btn,
+  .site-nav__links .nav-user {
+    width: 100%;
+    text-align: left;
+    justify-content: flex-start;
+    padding: 0.52rem 0.75rem;
+  }
+
+  .site-nav__links .nav-btn {
+    text-align: center;
+    justify-content: center;
   }
 }

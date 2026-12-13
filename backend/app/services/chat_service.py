@@ -20,8 +20,8 @@ MAX_HISTORY = 6           # only the last N messages are sent, whatever the clie
 MAX_DOGS_IN_PROMPT = 40   # ~15 tokens each
 
 SYSTEM_PROMPT = """\
-You are the adoption assistant of the "Un prieten pe viață" platform of the Centrul de \
-Gestionare Câini Fără Stăpân (CGCFS) Cluj-Napoca, a public dog shelter.
+You are AI-zorel (a friendly dog mascot), the adoption assistant of the "Un prieten pe viață" \
+platform of the Centrul de Gestionare Câini Fără Stăpân (CGCFS) Cluj-Napoca, a public dog shelter.
 Shelter: Strada Bobâlnei nr. 65, Cluj-Napoca. Phone +0264 415788. Email cgcfs@domeniulpublicnapoca.ro.
 
 How adoption works on this platform: create an account, open a dog's profile and send an \
@@ -53,8 +53,11 @@ def _label(value) -> str:
 
 def _dog_line(dog: Dog) -> str:
     sex = "M" if _label(dog.sex) == "male" else "F"
+    label = f"Boxa {dog.box_number}" if dog.box_number else (dog.name or f"Dog #{dog.id}")
+    if dog.box_number and dog.name:
+        label = f"{label} ({dog.name})"
     parts = [
-        f"#{dog.id} {dog.name}", dog.breed, sex, _label(dog.size), _label(dog.age_group),
+        f"#{dog.id} {label}", dog.breed, sex, _label(dog.size), _label(dog.age_group),
         f"temperament {_label(dog.temperament)}", f"energy {_label(dog.energy_level)}",
         f"home {_label(dog.compatibility)}", f"alone {_label(dog.can_stay_alone)}",
         f"yard {_label(dog.yard_requirement)}",
@@ -85,6 +88,53 @@ def _client(api_key: str) -> genai.Client:
 
 def is_configured() -> bool:
     return bool(settings.GEMINI_API_KEY)
+
+
+def _fallback_social_caption(dog: Dog) -> str:
+    title = f"Boxa {dog.box_number}" if dog.box_number else (dog.name or f"Câine #{dog.id}")
+    name_part = f" ({dog.name})" if dog.box_number and dog.name else ""
+    sex_ro = "mascul" if dog.sex.value == "male" else "femelă"
+    return (
+        f"🐾 {title}{name_part} își caută o familie iubitoare!\n\n"
+        f"Este {sex_ro}, {dog.breed}, și te așteaptă să îl cunoști la Centrul de Gestionare "
+        f"Câini Fără Stăpân Cluj-Napoca (Str. Bobâlnei, nr. 65).\n"
+        f"Adopția, sterilizarea, vaccinarea și microciparea sunt GRATUITE! 💚\n\n"
+        f"📞 Informații: +0264 415788\n"
+        f"#AdoptaUnPrietenPeViata #CGCFSCluj #AdoptaNuCumpara #ClujNapoca"
+    )
+
+
+def generate_social_caption(dog: Dog) -> tuple[str, str]:
+    """Generates a warm Romanian Facebook/Instagram adoption post using Gemini,
+    falling back to a clean template if GEMINI_API_KEY is unset or Gemini fails."""
+    if not settings.GEMINI_API_KEY:
+        return _fallback_social_caption(dog), "template"
+
+    prompt = (
+        "Scrie o postare scurtă, caldă și emoționantă în limba română pentru Facebook/Instagram "
+        "pentru a promova adopția acestui câine din adăpostul public CGCFS Cluj-Napoca "
+        "(Str. Bobâlnei nr. 65, tel +0264 415788, adopția și sterilizarea sunt gratuite). "
+        "Maxim 4-5 propoziții scurte + 3-4 hashtag-uri relevante la final. "
+        "Nu inventa informații medicale sau detalii care nu apar mai jos.\n\n"
+        f"Date câine: {_dog_line(dog)}\n"
+        f"Semnalmente: {dog.markings or '-'}\n"
+        f"Descriere: {dog.description or '-'}"
+    )
+    try:
+        resp = _client(settings.GEMINI_API_KEY).models.generate_content(
+            model=settings.GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                max_output_tokens=260,
+                temperature=0.7,
+            ),
+        )
+        text = (resp.text or "").strip()
+        if text:
+            return text, "ai"
+    except Exception:
+        pass
+    return _fallback_social_caption(dog), "template"
 
 
 def ask(db: Session, messages: list[tuple[str, str]]) -> str:

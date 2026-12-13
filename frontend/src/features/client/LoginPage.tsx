@@ -6,6 +6,8 @@ import { getApiErrorMessage } from "../../api/axios";
 import { useAuth } from "../../context/AuthContext";
 import "./auth.css";
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -18,9 +20,24 @@ export default function LoginPage() {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError("Te rog introdu adresa de email.");
+      return;
+    }
+    if (!EMAIL_RE.test(trimmedEmail)) {
+      setError("Adresa de email nu este validă (trebuie să conțină „@” și un domeniu, ex: nume@exemplu.ro).");
+      return;
+    }
+    if (!password) {
+      setError("Te rog introdu parola.");
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const res = await loginRequest({ email: email.trim(), password });
+      const res = await loginRequest({ email: trimmedEmail, password });
       login(res.user, res.access_token);
       navigate(res.user.role === "admin" ? "/admin" : "/", { replace: true });
     } catch (err) {
@@ -62,14 +79,13 @@ export default function LoginPage() {
               Urmărește cererile de adopție și programările la adăpost.
             </p>
 
-            <form className="auth-form" onSubmit={handleSubmit}>
+            <form className="auth-form" onSubmit={handleSubmit} noValidate>
               <div className="auth-field">
                 <label htmlFor="login-email">Email</label>
                 <input
                   id="login-email"
                   type="email"
                   autoComplete="email"
-                  required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="nume@exemplu.ro"
@@ -82,7 +98,6 @@ export default function LoginPage() {
                   id="login-password"
                   type="password"
                   autoComplete="current-password"
-                  required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"

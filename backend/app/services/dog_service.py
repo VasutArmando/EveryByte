@@ -1,12 +1,13 @@
 """Dog business logic + DB access. Routes stay thin."""
+from datetime import datetime, timezone
 from enum import Enum
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.schemas.dog import DogCreateRequest, DogUpdateRequest
-from app.services import media_service
+from app.schemas.dog import DogCreateRequest, DogMatchRequest, DogUpdateRequest
+from app.services import adoption_service, media_service
 from database.models import (AgeGroup, CanStayAlone, CoatType, Compatibility, Dog, DogSize,
                              DogStatus, EnergyLevel, Sex, Temperament, YardRequirement)
 
@@ -39,19 +40,18 @@ class DogHasAdoptionHistory(Exception):
 
 
 def delete_dog(db: Session, dog_id: int) -> None:
-    """Hard-deletes a dog with its media, medical records and success story (DB cascades),
-    then removes its uploaded files from disk.
-    A dog with adoption requests is refused: the model's rule is to mark it ADOPTED instead,
-    so the adoption history is kept."""
+    """Hard-deletes a dog together with its adoption requests, media, medical records and
+    success story, then removes its uploaded files from disk."""
     dog = db.get(Dog, dog_id)
     if dog is None:
         raise DogNotFound(dog_id)
-    if dog.adoption_requests:
-        raise DogHasAdoptionHistory(dog_id)
+    for req in list(dog.adoption_requests):
+        db.delete(req)
+    db.flush()
     db.delete(dog)
     try:
         db.commit()
-    except IntegrityError:  # another table still references this dog
+    except IntegrityError:
         db.rollback()
         raise DogHasAdoptionHistory(dog_id)
     media_service.delete_all_dog_files(dog_id)  # after the commit, so a failed delete keeps the files
@@ -94,6 +94,7 @@ _SORTS = {
 
 
 def get_dog(db: Session, dog_id: int) -> Dog | None:
+    adoption_service.expire_stale_reservations(db)
     return db.scalar(select(Dog).where(Dog.id == dog_id).options(selectinload(Dog.media)))
 
 
@@ -117,6 +118,7 @@ def list_dogs(
 ) -> tuple[list[Dog], int]:
     """Returns (page of dogs, total matching).
     Media is loaded in one extra query for the whole page (no N+1)."""
+    adoption_service.expire_stale_reservations(db)
     filters = [Dog.status.in_(statuses)]
     exact = {
         Dog.size: size, Dog.sex: sex, Dog.age_group: age_group, Dog.temperament: temperament,
@@ -140,3 +142,152 @@ def list_dogs(
         .offset(offset)
     ).all()
     return list(dogs), total
+
+
+def match_dogs(db: Session, prefs: DogMatchRequest, limit: int = 12) -> tuple[list[tuple[Dog, int, list[str]]], int]:
+    """Scores and ranks available dogs against the adopter's 5-question quiz answers."""
+    adoption_service.expire_stale_reservations(db)
+    dogs = list(db.scalars(
+        select(Dog)
+        .where(Dog.status == DogStatus.AVAILABLE)
+        .options(selectinload(Dog.media))
+    ).all())
+
+    today = datetime.now(timezone.utc).date()
+    scored: list[tuple[Dog, int, list[str]]] = []
+
+    for dog in dogs:
+        score = 0
+        reasons: list[str] = []
+
+        # 1. Housing & yard (25 pts)
+        yard = dog.yard_requirement
+        if yard is None:
+            score += 15
+        elif yard is YardRequirement.NOT_REQUIRED:
+            score += 25
+            reasons.append("Se adaptează ușor și la apartament")
+        elif yard is YardRequirement.PREFERRED:
+            if prefs.has_yard:
+                score += 25
+                reasons.append("Curtea ta este ideală pentru el")
+            else:
+                score += 16
+        elif yard is YardRequirement.REQUIRED:
+            if prefs.has_yard:
+                score += 25
+                reasons.append("Are nevoie de curte, iar tu îi poți oferi una")
+            else:
+                score += 4
+
+        if prefs.housing == "apartment_no_elevator" and dog.can_climb_stairs is False:
+            score = max(0, score - 12)
+        elif prefs.housing == "apartment_no_elevator" and dog.can_climb_stairs is True:
+            reasons.append("Poate urca scările fără dificultate")
+
+        # 2. Household compatibility (25 pts)
+        compat = dog.compatibility
+        if compat is None:
+            score += 14
+        elif compat is Compatibility.ANY_FAMILY:
+            score += 25
+            reasons.append("Compatibil cu orice familie (copii și alte animale)")
+        elif prefs.household == "adults_only":
+            score += 25
+            reasons.append("Potrivit pentru o gospodărie liniștită de adulți")
+        elif prefs.household == "kids_only":
+            if compat is Compatibility.DOGS_AND_KIDS:
+                score += 24
+                reasons.append("Se înțelege bine cu copiii")
+            elif compat in (Compatibility.DOGS_ONLY, Compatibility.SINGLE_PET):
+                score += 10
+            else:
+                score += 5
+        elif prefs.household == "pets_only":
+            if compat in (Compatibility.DOGS_AND_KIDS, Compatibility.DOGS_ONLY):
+                score += 22
+                reasons.append("Obișnuit cu alți câini")
+            else:
+                score += 6
+        else:  # kids_and_pets
+            if compat is Compatibility.DOGS_AND_KIDS:
+                score += 18
+                reasons.append("Bun cu copii și câini (de testat cu pisici)")
+            else:
+                score += 6
+
+        # 3. Time alone (20 pts)
+        alone = dog.can_stay_alone
+        if alone is None or alone is CanStayAlone.UNKNOWN:
+            score += 12
+        elif prefs.hours_alone == "short":
+            score += 20
+            reasons.append("Programul tău flexibil îi oferă multă companie")
+        elif prefs.hours_alone == "few_hours":
+            if alone is CanStayAlone.YES_HOURS:
+                score += 20
+                reasons.append("Poate sta singur mai multe ore fără stres")
+            elif alone is CanStayAlone.YES_SHORT:
+                score += 16
+                reasons.append("Poate sta singur perioade scurte")
+            else:
+                score += 5
+        else:  # most_day
+            if alone is CanStayAlone.YES_HOURS:
+                score += 20
+                reasons.append("Rezistă bine singur pe parcursul zilei")
+            elif alone is CanStayAlone.YES_SHORT:
+                score += 9
+            else:
+                score += 2
+
+        # 4. Activity / energy level (20 pts)
+        energy = dog.energy_level
+        if energy is None:
+            score += 12
+        elif prefs.activity_level == "calm":
+            if energy in (EnergyLevel.CALM, EnergyLevel.LOW):
+                score += 20
+                reasons.append("Energie calmă, potrivit pentru plimbări lejere")
+            elif energy is EnergyLevel.MODERATE:
+                score += 13
+            else:
+                score += 4
+        elif prefs.activity_level == "moderate":
+            if energy is EnergyLevel.MODERATE:
+                score += 20
+                reasons.append("Nivel de energie moderat, echilibrat")
+            elif energy in (EnergyLevel.LOW, EnergyLevel.ENERGETIC):
+                score += 15
+            else:
+                score += 10
+        else:  # active
+            if energy in (EnergyLevel.ENERGETIC, EnergyLevel.VERY_ENERGETIC):
+                score += 20
+                reasons.append("Energic, partener excelent pentru mișcare")
+            elif energy is EnergyLevel.MODERATE:
+                score += 15
+            else:
+                score += 9
+
+        # 5. Long-stay priority boost (10 pts)
+        if dog.intake_date:
+            stay_days = (today - dog.intake_date).days
+            if stay_days >= 365:
+                score += 10
+                reasons.append("Așteaptă o familie de peste 1 an")
+            elif stay_days >= 180:
+                score += 7
+                reasons.append("În adăpost de peste 6 luni")
+            else:
+                score += 5
+        else:
+            score += 5
+
+        final_score = max(1, min(100, score))
+        if not reasons:
+            reasons.append("Profil parțial evaluat — merită cunoscut la adăpost")
+        scored.append((dog, final_score, reasons[:3]))
+
+    scored.sort(key=lambda item: (-item[1], item[0].intake_date or today, item[0].id))
+    return scored[:limit], len(dogs)
