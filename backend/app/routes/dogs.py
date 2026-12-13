@@ -1,14 +1,18 @@
+from datetime import date, datetime
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_admin
-from app.schemas.dog import DogCreateRequest, DogListResponse, DogResponse, DogUpdateRequest
+from app.schemas.dog import (DogCreateRequest, DogListResponse, DogMatchItem, DogMatchRequest,
+                             DogMatchResponse, DogResponse, DogUpdateRequest)
 from app.schemas.media import MediaResponse
-from app.services import dog_service, media_service
+from app.services import chat_service, dog_service, media_service
 from app.services.dog_service import DogSort
 from database.models import (AgeGroup, CanStayAlone, CoatType, Compatibility, DogMedia, DogSize,
-                             DogStatus, EnergyLevel, MediaType, Sex, Temperament, User,
-                             YardRequirement)
+                             DogStatus, EnergyLevel, MediaType, MedicalRecord, Sex, Temperament,
+                             User, YardRequirement)
 from database.session import get_db
 
 router = APIRouter(prefix="/dogs", tags=["dogs"])
@@ -58,6 +62,24 @@ def list_dogs(
         coat_type=coat_type, yard_requirement=yard_requirement, q=q, sort=sort,
         limit=limit, offset=offset)
     return DogListResponse(items=dogs, total=total, limit=limit, offset=offset)
+
+
+@router.post(
+    "/match",
+    response_model=DogMatchResponse,
+    summary="Match available dogs to adopter lifestyle quiz (public)",
+)
+def match_dogs(
+    payload: DogMatchRequest,
+    limit: int = Query(12, ge=1, le=50),
+    db: Session = Depends(get_db),
+) -> DogMatchResponse:
+    """Scores and ranks available dogs based on the 5-question compatibility quiz."""
+    ranked, total = dog_service.match_dogs(db, payload, limit=limit)
+    return DogMatchResponse(
+        items=[DogMatchItem(dog=dog, score=score, reasons=reasons) for dog, score, reasons in ranked],
+        total_evaluated=total,
+    )
 
 
 @router.get(
@@ -249,3 +271,116 @@ def delete_dog_media(
         media_service.delete_media(db, dog_id, media_id)
     except media_service.MediaNotFound:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Media not found for this dog")
+
+
+class SocialCaptionResponse(BaseModel):
+    caption: str
+    source: str
+
+
+@router.post(
+    "/{dog_id}/social-caption",
+    response_model=SocialCaptionResponse,
+    summary="Generate a Romanian Facebook/Instagram adoption caption (admin only)",
+    responses={**_AUTH_RESPONSES, 404: {"description": "Dog not found"}},
+)
+def generate_social_caption(
+    dog_id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_current_admin),
+) -> SocialCaptionResponse:
+    dog = dog_service.get_dog(db, dog_id)
+    if dog is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Dog not found")
+    caption, source = chat_service.generate_social_caption(dog)
+    return SocialCaptionResponse(caption=caption, source=source)
+
+
+# ============================================================ medical records
+class MedicalRecordCreate(BaseModel):
+    record_date: date
+    type: str = Field(min_length=1, max_length=50, examples=["Vaccinare"])
+    notes: str | None = Field(default=None, max_length=2000)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class MedicalRecordResponse(BaseModel):
+    id: int
+    dog_id: int
+    record_date: date
+    type: str
+    notes: str | None = None
+    recorded_by_id: int | None = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+@router.get(
+    "/{dog_id}/medical-records",
+    response_model=list[MedicalRecordResponse],
+    summary="List a dog's medical history (public)",
+    responses={404: {"description": "Dog not found"}},
+)
+def list_medical_records(dog_id: int, db: Session = Depends(get_db)) -> list[MedicalRecord]:
+    dog = dog_service.get_dog(db, dog_id)
+    if dog is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Dog not found")
+    return list(db.scalars(
+        select(MedicalRecord)
+        .where(MedicalRecord.dog_id == dog_id)
+        .order_by(MedicalRecord.record_date.desc(), MedicalRecord.id.desc())
+    ).all())
+
+
+@router.post(
+    "/{dog_id}/medical-records",
+    response_model=MedicalRecordResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a medical record entry for a dog (admin only)",
+    responses={**_AUTH_RESPONSES, 404: {"description": "Dog not found"}},
+)
+def create_medical_record(
+    dog_id: int,
+    payload: MedicalRecordCreate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> MedicalRecord:
+    dog = dog_service.get_dog(db, dog_id)
+    if dog is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Dog not found")
+    rec = MedicalRecord(
+        dog_id=dog_id,
+        recorded_by_id=admin.id,
+        record_date=payload.record_date,
+        type=payload.type.strip(),
+        notes=(payload.notes or "").strip() or None,
+    )
+    db.add(rec)
+    db.commit()
+    db.refresh(rec)
+    return rec
+
+
+@router.delete(
+    "/{dog_id}/medical-records/{record_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a medical record entry (admin only)",
+    responses={**_AUTH_RESPONSES, 404: {"description": "Medical record not found"}},
+)
+def delete_medical_record(
+    dog_id: int,
+    record_id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_current_admin),
+) -> None:
+    rec = db.scalar(
+        select(MedicalRecord).where(
+            MedicalRecord.id == record_id, MedicalRecord.dog_id == dog_id
+        )
+    )
+    if rec is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Înregistrarea medicală nu a fost găsită.")
+    db.delete(rec)
+    db.commit()

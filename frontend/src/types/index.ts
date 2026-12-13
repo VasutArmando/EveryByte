@@ -4,6 +4,7 @@ export interface User {
   id: number;
   email: string;
   full_name: string;
+  phone?: string | null;
   role: UserRole;
 }
 
@@ -15,7 +16,8 @@ export interface LoginPayload {
 export interface RegisterPayload {
   email: string;
   password: string;
-  full_name?: string;
+  full_name: string;
+  phone: string;
 }
 
 export interface AuthResponse {
@@ -89,15 +91,21 @@ export interface DogMedia {
 /** Compact card returned by GET /dogs */
 export interface DogSummary {
   id: number;
-  name: string;
+  name: string | null;
   breed: string;
   age_group: AgeGroup;
   size: DogSize;
   sex: Sex;
   status: DogStatus;
   box_number: string | null;
+  identification_number: string | null;
   intake_date: string | null;
+  capture_location: string | null;
+  medical_status: string | null;
+  markings: string | null;
   primary_image: DogMedia | null;
+  primary_gif: DogMedia | null;
+  primary_audio: DogMedia | null;
 }
 
 export interface DogListResponse {
@@ -115,14 +123,14 @@ export interface Dog {
   media: DogMedia[];
 
   // Basic info & appearance
-  name: string;
+  name: string | null;
   breed: string;
   age_group: AgeGroup;
   approx_birth_date: string | null;
   size: DogSize;
   sex: Sex;
-  coat_type: CoatType;
-  shedding_level: SheddingLevel;
+  coat_type: CoatType | null;
+  shedding_level: SheddingLevel | null;
   markings: string | null;
   description: string | null;
 
@@ -133,28 +141,28 @@ export interface Dog {
   capture_location: string | null;
 
   // Medical status & documents
-  is_neutered: boolean;
-  is_microchipped: boolean;
-  is_vaccinated: boolean;
-  has_special_medical_needs: boolean;
+  is_neutered: boolean | null;
+  is_microchipped: boolean | null;
+  is_vaccinated: boolean | null;
+  has_special_medical_needs: boolean | null;
   medical_status: string | null;
 
   // Personality & behavior
-  temperament: Temperament;
-  energy_level: EnergyLevel;
-  trainability: Trainability;
-  barking_level: BarkingLevel;
-  leash_trained: boolean;
-  car_trained: boolean;
-  food_aggression: boolean;
-  prey_drive: boolean;
-  other_behavioral_issues: boolean;
+  temperament: Temperament | null;
+  energy_level: EnergyLevel | null;
+  trainability: Trainability | null;
+  barking_level: BarkingLevel | null;
+  leash_trained: boolean | null;
+  car_trained: boolean | null;
+  food_aggression: boolean | null;
+  prey_drive: boolean | null;
+  other_behavioral_issues: boolean | null;
 
   // Home situation & compatibility
-  compatibility: Compatibility;
-  can_stay_alone: CanStayAlone;
-  yard_requirement: YardRequirement;
-  can_climb_stairs: boolean;
+  compatibility: Compatibility | null;
+  can_stay_alone: CanStayAlone | null;
+  yard_requirement: YardRequirement | null;
+  can_climb_stairs: boolean | null;
 }
 
 export type DogCreatePayload = Omit<Dog, "id" | "created_at" | "status" | "media">;
@@ -183,17 +191,24 @@ export interface DogListParams {
 // ---- Adoption requests & visits ----
 
 export type RequestStatus = "pending" | "approved" | "rejected";
-export type VisitStatus = "scheduled" | "completed" | "cancelled";
+export type VisitStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "scheduled"
+  | "completed"
+  | "cancelled";
 
 export interface UserBrief {
   id: number;
   full_name: string;
   email: string;
+  phone?: string | null;
 }
 
 export interface DogBrief {
   id: number;
-  name: string;
+  name: string | null;
   box_number: string | null;
 }
 
@@ -210,6 +225,8 @@ export interface AdoptionRequest {
   status: RequestStatus;
   message: string | null;
   created_at: string;
+  updated_at?: string;
+  reservation_expires_at?: string | null;
   dog: DogSummary;
   user: UserBrief;
   reviewed_by_id: number | null;
@@ -239,3 +256,180 @@ export interface RequestBrief {
 export interface VisitDetail extends Visit {
   request: RequestBrief;
 }
+
+// ---- Chatbot ----
+
+export type ChatRole = "user" | "assistant";
+
+export interface ChatMessage {
+  role: ChatRole;
+  text: string;
+}
+
+export interface ChatDogCard {
+  id: number;
+  name: string | null;
+  box_number?: string | null;
+  breed: string;
+}
+
+export interface ChatQuota {
+  remaining: number;
+  limit: number;
+  resets_at: string;
+  status: "ok" | "user_limit" | "site_limit";
+}
+
+export interface ChatReply {
+  reply: string;
+  dogs: ChatDogCard[];
+  quota: ChatQuota;
+}
+
+export interface AIConfig {
+  user_daily_limit: number;
+  anon_daily_limit: number;
+  site_daily_limit: number;
+  site_monthly_limit: number;
+  site_daily_used: number;
+  site_monthly_used: number;
+}
+
+export type AIConfigUpdatePayload = Partial<
+  Pick<
+    AIConfig,
+    | "user_daily_limit"
+    | "anon_daily_limit"
+    | "site_daily_limit"
+    | "site_monthly_limit"
+  >
+>;
+
+// ---- Events & campaigns ----
+
+export interface ShelterEvent {
+  id: number;
+  title: string;
+  starts_at: string;
+  date_label: string | null;
+  tag: string | null;
+  location: string | null;
+  description: string | null;
+  contact: string | null;
+  created_by_id: number | null;
+  created_at: string;
+}
+
+export interface EventListResponse {
+  items: ShelterEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface EventCreatePayload {
+  title: string;
+  starts_at: string;
+  date_label?: string | null;
+  tag?: string | null;
+  location?: string | null;
+  description?: string | null;
+  contact?: string | null;
+}
+
+export type EventUpdatePayload = Partial<EventCreatePayload>;
+
+// ---- Compatibility quiz & Admin stats ----
+
+export interface DogMatchRequest {
+  housing: "apartment_no_elevator" | "apartment_elevator" | "house_yard";
+  has_yard: boolean;
+  household: "kids_and_pets" | "kids_only" | "pets_only" | "adults_only";
+  hours_alone: "short" | "few_hours" | "most_day";
+  activity_level: "calm" | "moderate" | "active";
+}
+
+export interface DogMatchItem {
+  dog: DogSummary;
+  score: number;
+  reasons: string[];
+}
+
+export interface DogMatchResponse {
+  items: DogMatchItem[];
+  total_evaluated: number;
+}
+
+export interface MonthlyActivityPoint {
+  month: string;
+  label: string;
+  requests: number;
+  approved: number;
+  adoptions: number;
+}
+
+export interface AdminStats {
+  dogs_by_status: Record<string, number>;
+  dogs_by_size: Record<string, number>;
+  dogs_by_age_group: Record<string, number>;
+  total_dogs: number;
+  avg_stay_days: number | null;
+  long_stay_count: number;
+  requests_by_status: Record<string, number>;
+  total_requests: number;
+  approval_rate_pct: number;
+  adoption_conversion_rate_pct: number;
+  monthly_activity: MonthlyActivityPoint[];
+  total_users: number;
+  total_events: number;
+}
+
+// ---- Success stories ----
+
+export interface SuccessStory {
+  id: number;
+  dog_id: number;
+  title: string;
+  body: string;
+  published: boolean;
+  created_at: string;
+  dog: DogSummary;
+}
+
+export interface StoryListResponse {
+  items: SuccessStory[];
+  total: number;
+}
+
+export interface StoryCreatePayload {
+  dog_id: number;
+  title: string;
+  body: string;
+  published?: boolean;
+}
+
+export interface StoryUpdatePayload {
+  title?: string;
+  body?: string;
+  published?: boolean;
+}
+
+// ---- Medical records ----
+
+export interface MedicalRecord {
+  id: number;
+  dog_id: number;
+  record_date: string;
+  type: string;
+  notes: string | null;
+  recorded_by_id: number | null;
+  created_at: string;
+}
+
+export interface MedicalRecordCreatePayload {
+  record_date: string;
+  type: string;
+  notes?: string | null;
+}
+
+

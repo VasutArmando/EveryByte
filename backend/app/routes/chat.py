@@ -5,10 +5,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app.core.security import get_optional_user
+from app.core.security import get_current_admin, get_optional_user
 from app.services import chat_quota, chat_service
 from app.services.chat_quota import Quota
-from database.models import User
+from database.models import AIConfig, User
 from database.session import get_db
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -38,7 +38,8 @@ class ChatRequest(BaseModel):
 
 class DogCard(BaseModel):
     id: int
-    name: str
+    name: str | None = None
+    box_number: str | None = None
     breed: str
 
     model_config = ConfigDict(from_attributes=True)
@@ -55,12 +56,30 @@ class ChatError(BaseModel):
     quota: Quota
 
 
-def _who(request: Request, user: User | None) -> tuple[str, int]:
+class AIConfigResponse(BaseModel):
+    user_daily_limit: int
+    anon_daily_limit: int
+    site_daily_limit: int
+    site_monthly_limit: int
+    site_daily_used: int
+    site_monthly_used: int
+
+
+class AIConfigUpdate(BaseModel):
+    user_daily_limit: int | None = Field(default=None, ge=0, le=500)
+    anon_daily_limit: int | None = Field(default=None, ge=0, le=500)
+    site_daily_limit: int | None = Field(default=None, ge=0, le=100000)
+    site_monthly_limit: int | None = Field(default=None, ge=0, le=1000000)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+def _who(request: Request, user: User | None, cfg: AIConfig) -> tuple[str, int]:
     """Logged-in users are counted per account (higher limit), others per IP."""
     if user is not None:
-        return f"user:{user.id}", chat_quota.USER_DAILY_LIMIT
+        return f"user:{user.id}", cfg.user_daily_limit
     host = request.client.host if request.client else "unknown"
-    return f"ip:{host}", chat_quota.ANON_DAILY_LIMIT
+    return f"ip:{host}", cfg.anon_daily_limit
 
 
 def _error(status_code: int, detail: str, quota: Quota, headers: dict | None = None) -> JSONResponse:
@@ -68,11 +87,60 @@ def _error(status_code: int, detail: str, quota: Quota, headers: dict | None = N
                         content={"detail": detail, "quota": quota.model_dump(mode="json")})
 
 
+@router.get("/config", response_model=AIConfigResponse, summary="Get AI chatbot limits (admin only)")
+def get_config(
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_current_admin),
+) -> AIConfigResponse:
+    cfg = chat_quota.get_or_create_config(db)
+    daily_used, monthly_used = chat_quota.current_usage()
+    return AIConfigResponse(
+        user_daily_limit=cfg.user_daily_limit,
+        anon_daily_limit=cfg.anon_daily_limit,
+        site_daily_limit=cfg.site_daily_limit,
+        site_monthly_limit=cfg.site_monthly_limit,
+        site_daily_used=daily_used,
+        site_monthly_used=monthly_used,
+    )
+
+
+@router.patch("/config", response_model=AIConfigResponse, summary="Update AI chatbot limits (admin only)")
+def update_config(
+    payload: AIConfigUpdate,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_current_admin),
+) -> AIConfigResponse:
+    cfg = chat_quota.get_or_create_config(db)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        if value is not None:
+            setattr(cfg, field, value)
+    db.commit()
+    db.refresh(cfg)
+    daily_used, monthly_used = chat_quota.current_usage()
+    return AIConfigResponse(
+        user_daily_limit=cfg.user_daily_limit,
+        anon_daily_limit=cfg.anon_daily_limit,
+        site_daily_limit=cfg.site_daily_limit,
+        site_monthly_limit=cfg.site_monthly_limit,
+        site_daily_used=daily_used,
+        site_monthly_used=monthly_used,
+    )
+
+
 @router.get("/quota", response_model=Quota, summary="Questions left today (public)")
-def get_quota(request: Request, user: User | None = Depends(get_optional_user)) -> Quota:
-    """Call when the chat opens to show "N questions left today". Logged-in users (send the
-    bearer token) get 20 a day, anonymous visitors 10."""
-    return chat_quota.check(*_who(request, user))
+def get_quota(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+) -> Quota:
+    """Call when the chat opens to show "N questions left today"."""
+    cfg = chat_quota.get_or_create_config(db)
+    key, limit = _who(request, user, cfg)
+    return chat_quota.check(
+        key, limit,
+        site_daily_limit=cfg.site_daily_limit,
+        site_monthly_limit=cfg.site_monthly_limit,
+    )
 
 
 @router.post(
@@ -92,14 +160,16 @@ def chat(
 ):
     """Every response, including 429 and 503, contains `quota`, so the frontend can always
     update the "questions left" counter. A failed AI call doesn't use up a question."""
-    key, limit = _who(request, user)
+    cfg = chat_quota.get_or_create_config(db)
+    key, limit = _who(request, user, cfg)
+    caps = dict(site_daily_limit=cfg.site_daily_limit, site_monthly_limit=cfg.site_monthly_limit)
     if not chat_service.is_configured():
-        return _error(503, "The assistant isn't set up on this server", chat_quota.check(key, limit))
+        return _error(503, "The assistant isn't set up on this server", chat_quota.check(key, limit, **caps))
     try:
-        quota = chat_quota.consume(key, limit)
+        quota = chat_quota.consume(key, limit, **caps)
     except chat_quota.QuotaExceeded as exc:
         seconds = max(int((exc.quota.resets_at - chat_quota.now()).total_seconds()), 1)
-        detail = ("The assistant is very busy today" if exc.quota.status == "site_limit"
+        detail = ("The assistant is very busy right now" if exc.quota.status == "site_limit"
                   else "You've used today's questions")
         return _error(429, detail, exc.quota, headers={"Retry-After": str(seconds)})
 
@@ -107,5 +177,5 @@ def chat(
         reply = chat_service.ask(db, [(m.role, m.text) for m in payload.messages])
     except chat_service.ChatUnavailable:
         return _error(503, "The assistant is unavailable right now, please try again soon",
-                      chat_quota.refund(key, limit))
+                      chat_quota.refund(key, limit, **caps))
     return ChatReply(reply=reply, dogs=chat_service.mentioned_dogs(db, reply), quota=quota)

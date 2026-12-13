@@ -1,10 +1,14 @@
 import axios from "axios";
-import { useEffect, useMemo, useState } from "react";
-import type { FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { createAdoptionRequest } from "../../api/adoption.api";
 import { getApiErrorMessage, resolveMediaUrl } from "../../api/axios";
-import { fetchDogById, fetchDogs } from "../../api/dogs.api";
+import {
+  fetchDogById,
+  fetchDogMedicalRecords,
+  fetchDogs,
+} from "../../api/dogs.api";
 import { useAuth } from "../../context/AuthContext";
 import type {
   AgeGroup,
@@ -19,6 +23,7 @@ import type {
   DogStatus,
   DogSummary,
   EnergyLevel,
+  MedicalRecord,
   Sex,
   SheddingLevel,
   Temperament,
@@ -124,6 +129,19 @@ const YARD_LABELS: Record<YardRequirement, string> = {
   not_required: "Potrivit și pentru apartament",
 };
 
+function getDogDisplayTitle(dog: {
+  id: number;
+  box_number: string | null;
+  name: string | null;
+}): string {
+  if (dog.box_number) {
+    return /^boxa\b/i.test(dog.box_number)
+      ? dog.box_number
+      : `Boxa ${dog.box_number}`;
+  }
+  return dog.name || `Câine #${dog.id}`;
+}
+
 function getShelterMonths(intakeDate: string | null): number | null {
   if (!intakeDate) return null;
   const parsed = new Date(intakeDate);
@@ -151,6 +169,7 @@ function getVisualMedia(media: DogMedia[]): DogMedia[] {
     .filter((m) => m.media_type === "image" || m.media_type === "gif")
     .sort(
       (a, b) =>
+        Number(b.media_type === "gif") - Number(a.media_type === "gif") ||
         Number(b.is_primary) - Number(a.is_primary) ||
         a.sort_order - b.sort_order ||
         a.id - b.id
@@ -162,20 +181,24 @@ function getAudioMedia(media: DogMedia[]): DogMedia[] {
 }
 
 function DogPhoto({
-  url,
+  urls,
   alt,
   label,
   subtitle,
 }: {
-  url?: string;
+  urls: Array<string | null | undefined>;
   alt: string;
   label: string;
   subtitle?: string;
 }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const resolved = resolveMediaUrl(url);
+  const [failedUrls, setFailedUrls] = useState<string[]>([]);
 
-  if (!resolved || failedUrl === resolved) {
+  const candidates = urls
+    .map((u) => resolveMediaUrl(u))
+    .filter((u): u is string => Boolean(u));
+  const activeUrl = candidates.find((u) => !failedUrls.includes(u));
+
+  if (!activeUrl) {
     return (
       <div className="dog-media-fallback">
         <strong>{label}</strong>
@@ -186,16 +209,22 @@ function DogPhoto({
 
   return (
     <img
-      src={resolved}
+      src={activeUrl}
       alt={alt}
       loading="lazy"
-      onError={() => setFailedUrl(resolved)}
+      onError={() =>
+        setFailedUrls((prev) =>
+          prev.includes(activeUrl) ? prev : [...prev, activeUrl]
+        )
+      }
     />
   );
 }
 
 export function DogsPage() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const dogIdParam = Number(searchParams.get("dog"));
 
   const [dogs, setDogs] = useState<DogSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -210,17 +239,80 @@ export function DogsPage() {
   const [size, setSize] = useState<"" | DogSize>("");
   const [sex, setSex] = useState<"" | Sex>("");
   const [ageGroup, setAgeGroup] = useState<"" | AgeGroup>("");
+  const [statusFilter, setStatusFilter] = useState<"" | "available" | "reserved">("");
   const [sort, setSort] = useState<DogSort>("newest");
   const [onlyLongStay, setOnlyLongStay] = useState(false);
   const [page, setPage] = useState(0);
+
+  // Card audio playback state
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingDogId, setPlayingDogId] = useState<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
+  }, []);
+
+  function handleToggleDogAudio(
+    e: MouseEvent<HTMLButtonElement>,
+    dog: DogSummary
+  ) {
+    e.stopPropagation();
+    const audioUrl = resolveMediaUrl(dog.primary_audio?.url);
+    if (!audioUrl) return;
+
+    if (playingDogId === dog.id && audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+      setPlayingDogId(null);
+      return;
+    }
+
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+
+    const audio = new Audio(audioUrl);
+    audioRef.current = audio;
+    setPlayingDogId(dog.id);
+
+    const clearIfCurrent = () => {
+      if (audioRef.current === audio) {
+        audioRef.current = null;
+        setPlayingDogId(null);
+      }
+    };
+    audio.addEventListener("ended", clearIfCurrent);
+    audio.addEventListener("error", clearIfCurrent);
+    audio.play().catch(clearIfCurrent);
+  }
+
+  function handleCardKeyDown(
+    e: ReactKeyboardEvent<HTMLElement>,
+    dog: DogSummary
+  ) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openDogModal(dog);
+    }
+  }
 
   // Modal state
   const [selectedSummary, setSelectedSummary] = useState<DogSummary | null>(
     null
   );
   const [selectedDetail, setSelectedDetail] = useState<Dog | null>(null);
+  const [medicalRecords, setMedicalRecords] = useState<MedicalRecord[]>([]);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [activeMediaIndex, setActiveMediaIndex] = useState(0);
+  const [brokenThumbIds, setBrokenThumbIds] = useState<number[]>([]);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   // Adoption request form inside modal
   const [adoptionMessage, setAdoptionMessage] = useState("");
@@ -234,6 +326,7 @@ export function DogsPage() {
     size,
     sex,
     ageGroup,
+    statusFilter,
     sort,
     onlyLongStay,
     page,
@@ -248,8 +341,10 @@ export function DogsPage() {
   function openDogModal(dog: DogSummary) {
     setSelectedSummary(dog);
     setSelectedDetail(null);
+    setMedicalRecords([]);
     setDetailError(null);
     setActiveMediaIndex(0);
+    setBrokenThumbIds([]);
     setAdoptionMessage("");
     setAdoptionConsent(false);
     setAdoptionError(null);
@@ -274,6 +369,7 @@ export function DogsPage() {
 
     fetchDogs(
       {
+        status: statusFilter ? [statusFilter] : undefined,
         q: debouncedQuery || undefined,
         size: size || undefined,
         sex: sex || undefined,
@@ -307,6 +403,7 @@ export function DogsPage() {
     size,
     sex,
     ageGroup,
+    statusFilter,
     sort,
     onlyLongStay,
     page,
@@ -330,20 +427,83 @@ export function DogsPage() {
         );
       });
 
+    fetchDogMedicalRecords(selectedSummary.id, controller.signal)
+      .then((records) => {
+        setMedicalRecords(records);
+      })
+      .catch(() => {
+        // Ignore silent medical history fetch errors
+      });
+
     return () => controller.abort();
   }, [selectedSummary]);
 
-  // Close modal on Escape
+  function closeDogModal() {
+    setLightboxOpen(false);
+    setSelectedSummary(null);
+    if (searchParams.has("dog")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("dog");
+      setSearchParams(next, { replace: true });
+    }
+  }
+
+  // Deep-link support: /caini?dog=<id> (e.g. from AI chatbot recommendations)
+  useEffect(() => {
+    if (!Number.isInteger(dogIdParam) || dogIdParam <= 0) return;
+    if (selectedSummary?.id === dogIdParam) return;
+
+    const controller = new AbortController();
+    fetchDogById(dogIdParam, controller.signal)
+      .then((detail) => {
+        const visual = getVisualMedia(detail.media);
+        const images = detail.media.filter((m) => m.media_type === "image");
+        const audio = getAudioMedia(detail.media);
+        setSelectedSummary({
+          id: detail.id,
+          name: detail.name,
+          breed: detail.breed,
+          age_group: detail.age_group,
+          size: detail.size,
+          sex: detail.sex,
+          status: detail.status,
+          box_number: detail.box_number,
+          identification_number: detail.identification_number,
+          intake_date: detail.intake_date,
+          capture_location: detail.capture_location,
+          medical_status: detail.medical_status,
+          markings: detail.markings,
+          primary_image:
+            images.find((m) => m.is_primary) ?? images[0] ?? null,
+          primary_gif: visual.find((m) => m.media_type === "gif") ?? null,
+          primary_audio: audio[0] ?? null,
+        });
+        setSelectedDetail(detail);
+        setDetailError(null);
+        setActiveMediaIndex(0);
+      })
+      .catch(() => {
+        // Ignore invalid/deleted dog IDs in query param
+      });
+
+    return () => controller.abort();
+  }, [dogIdParam, selectedSummary?.id]);
+
+  // Close lightbox or modal on Escape
   useEffect(() => {
     if (!selectedSummary) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        setSelectedSummary(null);
+        if (lightboxOpen) {
+          setLightboxOpen(false);
+        } else {
+          setSelectedSummary(null);
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedSummary]);
+  }, [selectedSummary, lightboxOpen]);
 
   const visibleDogs = useMemo(() => {
     if (!onlyLongStay) return dogs;
@@ -380,11 +540,13 @@ export function DogsPage() {
     }
   }
 
-  const modalVisualMedia: DogMedia[] = selectedDetail
-    ? getVisualMedia(selectedDetail.media)
-    : selectedSummary?.primary_image
-      ? [selectedSummary.primary_image]
-      : [];
+  const modalVisualMedia: DogMedia[] = (
+    selectedDetail
+      ? getVisualMedia(selectedDetail.media)
+      : [selectedSummary?.primary_gif, selectedSummary?.primary_image].filter(
+          (m): m is DogMedia => Boolean(m)
+        )
+  ).filter((m) => !brokenThumbIds.includes(m.id));
   const modalAudioMedia: DogMedia[] = selectedDetail
     ? getAudioMedia(selectedDetail.media)
     : [];
@@ -471,6 +633,22 @@ export function DogsPage() {
 
         <select
           className="dogs-select"
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(
+              e.target.value as "" | "available" | "reserved"
+            );
+            setPage(0);
+          }}
+          aria-label="Filtrează după disponibilitate"
+        >
+          <option value="">Disponibil &amp; Rezervat</option>
+          <option value="available">Doar disponibili</option>
+          <option value="reserved">Doar rezervați</option>
+        </select>
+
+        <select
+          className="dogs-select"
           value={sort}
           onChange={(e) => {
             setSort(e.target.value as DogSort);
@@ -524,6 +702,7 @@ export function DogsPage() {
           <div className="dogs-grid">
             {visibleDogs.map((dog) => {
               const stayMonths = getShelterMonths(dog.intake_date);
+              const cardTitle = getDogDisplayTitle(dog);
               const metaParts = [
                 AGE_GROUP_LABELS[dog.age_group],
                 SEX_LABELS[dog.sex],
@@ -531,30 +710,88 @@ export function DogsPage() {
               const summaryParts = [
                 dog.breed,
                 SIZE_LABELS[dog.size],
-                dog.box_number ? `Boxa ${dog.box_number}` : null,
+                dog.name ? `Nume: ${dog.name}` : null,
               ].filter(Boolean);
 
+              const isPlayingAudio = playingDogId === dog.id;
+
               return (
-                <button
+                <article
                   key={dog.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   className="dog-card"
                   onClick={() => openDogModal(dog)}
+                  onKeyDown={(e) => handleCardKeyDown(e, dog)}
                 >
                   <div className="dog-card__media">
                     <DogPhoto
-                      url={dog.primary_image?.url}
-                      alt={dog.primary_image?.alt_text || dog.name}
-                      label={dog.name}
-                      subtitle={dog.breed}
+                      urls={[dog.primary_gif?.url, dog.primary_image?.url]}
+                      alt={
+                        dog.primary_gif?.alt_text ||
+                        dog.primary_image?.alt_text ||
+                        cardTitle
+                      }
+                      label={cardTitle}
+                      subtitle={dog.markings || dog.breed}
                     />
                     {dog.status === "reserved" && (
                       <span className="dog-card__badge">Rezervat</span>
                     )}
+                    {dog.primary_audio && (
+                      <button
+                        type="button"
+                        className={`dog-card__audio-btn ${
+                          isPlayingAudio ? "dog-card__audio-btn--playing" : ""
+                        }`}
+                        onClick={(e) => handleToggleDogAudio(e, dog)}
+                        aria-label={
+                          isPlayingAudio
+                            ? `Oprește sunetul pentru ${cardTitle}`
+                            : `Ascultă-l pe ${cardTitle}`
+                        }
+                        title={
+                          isPlayingAudio
+                            ? "Oprește sunetul"
+                            : `Ascultă-l pe ${cardTitle}`
+                        }
+                      >
+                        {isPlayingAudio ? (
+                          <svg
+                            viewBox="0 0 24 24"
+                            width="16"
+                            height="16"
+                            fill="currentColor"
+                            aria-hidden="true"
+                          >
+                            <rect x="6" y="6" width="12" height="12" rx="2" />
+                          </svg>
+                        ) : (
+                          <svg
+                            viewBox="0 0 24 24"
+                            width="16"
+                            height="16"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <polygon
+                              points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"
+                              fill="currentColor"
+                            />
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                          </svg>
+                        )}
+                      </button>
+                    )}
                   </div>
                   <div className="dog-card__body">
                     <div className="dog-card__row">
-                      <h2 className="dog-card__name">{dog.name}</h2>
+                      <h2 className="dog-card__name">{cardTitle}</h2>
                       <span className="dog-card__meta">
                         {metaParts.join(" · ")}
                       </span>
@@ -562,13 +799,27 @@ export function DogsPage() {
                     <p className="dog-card__traits">
                       {summaryParts.join(" · ")}
                     </p>
+                    <dl className="dog-card__shelter">
+                      <div>
+                        <dt>Nr. identificare</dt>
+                        <dd>{dog.identification_number || "-"}</dd>
+                      </div>
+                      <div>
+                        <dt>Locul capturării</dt>
+                        <dd>{dog.capture_location || "-"}</dd>
+                      </div>
+                      <div className="dog-card__shelter-full">
+                        <dt>Semnalmente</dt>
+                        <dd>{dog.markings || "-"}</dd>
+                      </div>
+                    </dl>
                     {stayMonths !== null && stayMonths >= 12 && (
                       <p className="dog-card__longstay">
                         {formatShelterStay(stayMonths)}
                       </p>
                     )}
                   </div>
-                </button>
+                </article>
               );
             })}
           </div>
@@ -605,17 +856,43 @@ export function DogsPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="dog-modal-title"
-          onClick={() => setSelectedSummary(null)}
+          onClick={closeDogModal}
         >
           <div className="dog-modal" onClick={(e) => e.stopPropagation()}>
             <div className="dog-modal__gallery">
-              <div className="dog-modal__media">
+              <div
+                className={`dog-modal__media ${
+                  activeMedia?.url ? "dog-modal__media--zoomable" : ""
+                }`}
+                onClick={() => {
+                  if (activeMedia?.url) setLightboxOpen(true);
+                }}
+                role={activeMedia?.url ? "button" : undefined}
+                tabIndex={activeMedia?.url ? 0 : undefined}
+                onKeyDown={(e) => {
+                  if (
+                    activeMedia?.url &&
+                    (e.key === "Enter" || e.key === " ")
+                  ) {
+                    e.preventDefault();
+                    setLightboxOpen(true);
+                  }
+                }}
+                title={
+                  activeMedia?.url ? "Click pentru a mări imaginea" : undefined
+                }
+              >
                 <DogPhoto
-                  url={activeMedia?.url}
-                  alt={activeMedia?.alt_text || selectedSummary.name}
-                  label={selectedSummary.name}
+                  urls={[activeMedia?.url]}
+                  alt={
+                    activeMedia?.alt_text || getDogDisplayTitle(selectedSummary)
+                  }
+                  label={getDogDisplayTitle(selectedSummary)}
                   subtitle={selectedDetail?.markings || selectedSummary.breed}
                 />
+                {activeMedia?.url && (
+                  <span className="dog-modal__zoom-hint">Mărește ⤢</span>
+                )}
               </div>
 
               {modalVisualMedia.length > 1 && (
@@ -635,6 +912,11 @@ export function DogsPage() {
                       <img
                         src={resolveMediaUrl(item.url)}
                         alt={item.alt_text || ""}
+                        onError={() =>
+                          setBrokenThumbIds((prev) =>
+                            prev.includes(item.id) ? prev : [...prev, item.id]
+                          )
+                        }
                       />
                     </button>
                   ))}
@@ -645,219 +927,35 @@ export function DogsPage() {
                 <div className="dog-modal__audio">
                   {modalAudioMedia.map((clip, idx) => (
                     <div key={clip.id} className="dog-modal__audio-item">
-                      <span>{clip.alt_text || `Audio ${idx + 1}`}</span>
+                      <span>{clip.alt_text || `Sunet ${idx + 1}`}</span>
                       <audio controls src={resolveMediaUrl(clip.url)} />
                     </div>
                   ))}
                 </div>
               )}
-            </div>
-
-            <div className="dog-modal__content">
-              <div className="dog-modal__head">
-                <div>
-                  <h2 id="dog-modal-title" className="dog-modal__title">
-                    {selectedSummary.name}
-                  </h2>
-                  <span className="dog-modal__status">
-                    {STATUS_LABELS[selectedDetail?.status ?? selectedSummary.status]}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="dog-modal__close"
-                  onClick={() => setSelectedSummary(null)}
-                >
-                  Închide
-                </button>
-              </div>
-
-              {detailLoading && (
-                <p className="dog-modal__desc">Se încarcă fișa completă...</p>
-              )}
-
-              {detailError && (
-                <p className="dogs-notice dogs-notice--error" role="alert">
-                  {detailError}
-                </p>
-              )}
-
-              {selectedDetail?.description && (
-                <p className="dog-modal__desc">{selectedDetail.description}</p>
-              )}
-
-              <dl className="dog-facts">
-                <div>
-                  <dt>Rasă</dt>
-                  <dd>{selectedSummary.breed}</dd>
-                </div>
-                <div>
-                  <dt>Vârstă</dt>
-                  <dd>
-                    {AGE_GROUP_LABELS[selectedSummary.age_group]}
-                    {selectedDetail?.approx_birth_date
-                      ? ` (${selectedDetail.approx_birth_date})`
-                      : ""}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Sex</dt>
-                  <dd>{SEX_LABELS[selectedSummary.sex]}</dd>
-                </div>
-                <div>
-                  <dt>Talie</dt>
-                  <dd>{SIZE_LABELS[selectedSummary.size]}</dd>
-                </div>
-
-                {(selectedDetail?.box_number ?? selectedSummary.box_number) && (
-                  <div>
-                    <dt>Nr. boxă</dt>
-                    <dd>
-                      {selectedDetail?.box_number ?? selectedSummary.box_number}
-                    </dd>
-                  </div>
-                )}
-
-                {selectedDetail?.identification_number && (
-                  <div>
-                    <dt>Nr. identificare</dt>
-                    <dd>{selectedDetail.identification_number}</dd>
-                  </div>
-                )}
-
-                {(selectedDetail?.intake_date ?? selectedSummary.intake_date) && (
-                  <div>
-                    <dt>Data capturării</dt>
-                    <dd>
-                      {selectedDetail?.intake_date ??
-                        selectedSummary.intake_date}
-                    </dd>
-                  </div>
-                )}
-
-                {selectedDetail?.capture_location && (
-                  <div>
-                    <dt>Locul capturării</dt>
-                    <dd>{selectedDetail.capture_location}</dd>
-                  </div>
-                )}
-
-                {selectedDetail && (
-                  <>
-                    <div>
-                      <dt>Temperament</dt>
-                      <dd>{TEMPERAMENT_LABELS[selectedDetail.temperament]}</dd>
-                    </div>
-                    <div>
-                      <dt>Nivel de energie</dt>
-                      <dd>{ENERGY_LABELS[selectedDetail.energy_level]}</dd>
-                    </div>
-                    <div>
-                      <dt>Blană &amp; năpârlire</dt>
-                      <dd>
-                        {COAT_LABELS[selectedDetail.coat_type]} ·{" "}
-                        {SHEDDING_LABELS[selectedDetail.shedding_level]}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Dresaj &amp; lătrat</dt>
-                      <dd>
-                        {TRAINABILITY_LABELS[selectedDetail.trainability]} ·{" "}
-                        {BARKING_LABELS[selectedDetail.barking_level]}
-                      </dd>
-                    </div>
-                    <div className="dog-facts__full">
-                      <dt>Compatibilitate</dt>
-                      <dd>
-                        {COMPATIBILITY_LABELS[selectedDetail.compatibility]}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Poate sta singur</dt>
-                      <dd>{ALONE_LABELS[selectedDetail.can_stay_alone]}</dd>
-                    </div>
-                    <div>
-                      <dt>Curte / locuință</dt>
-                      <dd>{YARD_LABELS[selectedDetail.yard_requirement]}</dd>
-                    </div>
-                    <div className="dog-facts__full">
-                      <dt>Status medical</dt>
-                      <dd>
-                        {[
-                          selectedDetail.medical_status,
-                          selectedDetail.is_vaccinated
-                            ? "Vaccinat"
-                            : "Nevaccinat",
-                          selectedDetail.is_microchipped
-                            ? "Microcipat"
-                            : "Fără microcip",
-                          selectedDetail.is_neutered
-                            ? "Sterilizat"
-                            : "Nesterilizat",
-                          selectedDetail.has_special_medical_needs
-                            ? "Nevoi medicale speciale"
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </dd>
-                    </div>
-                    <div className="dog-facts__full">
-                      <dt>Comportament &amp; obiceiuri</dt>
-                      <dd>
-                        {[
-                          selectedDetail.leash_trained
-                            ? "Merge în lesă"
-                            : "Necesită acomodare în lesă",
-                          selectedDetail.car_trained
-                            ? "Obișnuit cu mașina"
-                            : null,
-                          selectedDetail.can_climb_stairs
-                            ? "Poate urca scări"
-                            : "Nu poate urca scări",
-                          selectedDetail.food_aggression
-                            ? "Sensibil în jurul hranei"
-                            : null,
-                          selectedDetail.prey_drive
-                            ? "Instinct de vânătoare"
-                            : null,
-                          selectedDetail.other_behavioral_issues
-                            ? "Alte nevoi comportamentale"
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </dd>
-                    </div>
-                    {selectedDetail.markings && (
-                      <div className="dog-facts__full">
-                        <dt>Semnalmente</dt>
-                        <dd>{selectedDetail.markings}</dd>
-                      </div>
-                    )}
-                  </>
-                )}
-              </dl>
 
               {(selectedDetail?.status ?? selectedSummary.status) ===
                 "available" && (
-                <div className="dog-adopt">
+                <div className="dog-adopt dog-adopt--sidebar">
                   <h3 className="dog-adopt__title">Cere adopția</h3>
                   {!user ? (
                     <p className="dog-adopt__hint">
-                      <Link to="/login">Autentifică-te</Link> sau{" "}
-                      <Link to="/register">creează un cont</Link> pentru a
-                      trimite o cerere de adopție pentru {selectedSummary.name}.
+                      <Link to="/login">Autentifică-te (Login)</Link> sau{" "}
+                      <Link to="/register">creează un cont (Register)</Link>{" "}
+                      pentru a trimite o cerere de adopție pentru{" "}
+                      {getDogDisplayTitle(selectedSummary)}.
                     </p>
                   ) : adoptionSuccess ? (
                     <p className="dog-adopt__success" role="status">
-                      Cererea ta de adopție pentru {selectedSummary.name} a fost
-                      înregistrată! Echipa adăpostului o va analiza în curând.
+                      Cererea ta de adopție pentru{" "}
+                      {getDogDisplayTitle(selectedSummary)} a fost înregistrată!
+                      Echipa adăpostului o va analiza în curând.
                     </p>
                   ) : (
                     <form
                       className="dog-adopt__form"
                       onSubmit={handleAdoptionSubmit}
+                      noValidate
                     >
                       <textarea
                         className="dog-adopt__textarea"
@@ -865,18 +963,17 @@ export function DogsPage() {
                         maxLength={2000}
                         value={adoptionMessage}
                         onChange={(e) => setAdoptionMessage(e.target.value)}
-                        placeholder="Scrie câteva detalii despre tine, locuință, alte animale și un număr de telefon (opțional)..."
+                        placeholder="Scrie câteva detalii despre tine, locuință sau alte animale (opțional)..."
                       />
                       <label className="dog-adopt__consent">
                         <input
                           type="checkbox"
                           checked={adoptionConsent}
                           onChange={(e) => setAdoptionConsent(e.target.checked)}
-                          required
                         />
                         <span>
-                          Sunt de acord cu prelucrarea datelor personale de
-                          către adăpost pentru procesarea cererii de adopție.
+                          Sunt de acord cu prelucrarea datelor personale pentru
+                          procesarea cererii de adopție.
                         </span>
                       </label>
                       {adoptionError && (
@@ -898,7 +995,308 @@ export function DogsPage() {
                 </div>
               )}
             </div>
+
+            <div className="dog-modal__content">
+              <div className="dog-modal__head">
+                <div>
+                  <h2 id="dog-modal-title" className="dog-modal__title">
+                    {getDogDisplayTitle(selectedSummary)}
+                  </h2>
+                  <span className="dog-modal__status">
+                    {STATUS_LABELS[selectedDetail?.status ?? selectedSummary.status]}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="dog-modal__close"
+                  onClick={closeDogModal}
+                >
+                  Închide
+                </button>
+              </div>
+
+              {detailLoading && (
+                <p className="dog-modal__desc">Se încarcă fișa completă...</p>
+              )}
+
+              {detailError && (
+                <p className="dogs-notice dogs-notice--error" role="alert">
+                  {detailError}
+                </p>
+              )}
+
+              {selectedDetail?.description && (
+                <p className="dog-modal__desc">{selectedDetail.description}</p>
+              )}
+
+              <dl className="dog-facts">
+                <div>
+                  <dt>Nume</dt>
+                  <dd>
+                    {selectedDetail?.name ?? selectedSummary.name ?? "-"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Rasă</dt>
+                  <dd>{selectedSummary.breed}</dd>
+                </div>
+                <div>
+                  <dt>Vârstă</dt>
+                  <dd>
+                    {AGE_GROUP_LABELS[selectedSummary.age_group]}
+                    {selectedDetail?.approx_birth_date
+                      ? ` (${selectedDetail.approx_birth_date})`
+                      : ""}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Sex</dt>
+                  <dd>{SEX_LABELS[selectedSummary.sex]}</dd>
+                </div>
+                <div>
+                  <dt>Talie</dt>
+                  <dd>{SIZE_LABELS[selectedSummary.size]}</dd>
+                </div>
+                <div>
+                  <dt>Nr. identificare</dt>
+                  <dd>
+                    {selectedDetail?.identification_number ??
+                      selectedSummary.identification_number ??
+                      "-"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Data capturării</dt>
+                  <dd>
+                    {selectedDetail?.intake_date ??
+                      selectedSummary.intake_date ??
+                      "-"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Locul capturării</dt>
+                  <dd>
+                    {selectedDetail?.capture_location ??
+                      selectedSummary.capture_location ??
+                      "-"}
+                  </dd>
+                </div>
+                <div className="dog-facts__full">
+                  <dt>Semnalmente</dt>
+                  <dd>
+                    {selectedDetail?.markings ??
+                      selectedSummary.markings ??
+                      "-"}
+                  </dd>
+                </div>
+
+                {selectedDetail && (
+                  <>
+                    <div>
+                      <dt>Temperament</dt>
+                      <dd>
+                        {selectedDetail.temperament
+                          ? TEMPERAMENT_LABELS[selectedDetail.temperament]
+                          : "-"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Nivel de energie</dt>
+                      <dd>
+                        {selectedDetail.energy_level
+                          ? ENERGY_LABELS[selectedDetail.energy_level]
+                          : "-"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Blană &amp; năpârlire</dt>
+                      <dd>
+                        {[
+                          selectedDetail.coat_type
+                            ? COAT_LABELS[selectedDetail.coat_type]
+                            : null,
+                          selectedDetail.shedding_level
+                            ? SHEDDING_LABELS[selectedDetail.shedding_level]
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "-"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Dresaj &amp; lătrat</dt>
+                      <dd>
+                        {[
+                          selectedDetail.trainability
+                            ? TRAINABILITY_LABELS[selectedDetail.trainability]
+                            : null,
+                          selectedDetail.barking_level
+                            ? BARKING_LABELS[selectedDetail.barking_level]
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "-"}
+                      </dd>
+                    </div>
+                    <div className="dog-facts__full">
+                      <dt>Compatibilitate</dt>
+                      <dd>
+                        {selectedDetail.compatibility
+                          ? COMPATIBILITY_LABELS[selectedDetail.compatibility]
+                          : "-"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Poate sta singur</dt>
+                      <dd>
+                        {selectedDetail.can_stay_alone
+                          ? ALONE_LABELS[selectedDetail.can_stay_alone]
+                          : "-"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Curte / locuință</dt>
+                      <dd>
+                        {selectedDetail.yard_requirement
+                          ? YARD_LABELS[selectedDetail.yard_requirement]
+                          : "-"}
+                      </dd>
+                    </div>
+                    <div className="dog-facts__full">
+                      <dt>Starea medicală</dt>
+                      <dd>
+                        {[
+                          selectedDetail.medical_status,
+                          selectedDetail.is_vaccinated === true
+                            ? "Vaccinat"
+                            : selectedDetail.is_vaccinated === false
+                              ? "Nevaccinat"
+                              : null,
+                          selectedDetail.is_microchipped === true
+                            ? "Microcipat"
+                            : selectedDetail.is_microchipped === false
+                              ? "Fără microcip"
+                              : null,
+                          selectedDetail.is_neutered === true
+                            ? "Sterilizat"
+                            : selectedDetail.is_neutered === false
+                              ? "Nesterilizat"
+                              : null,
+                          selectedDetail.has_special_medical_needs === true
+                            ? "Nevoi medicale speciale"
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "-"}
+                      </dd>
+                    </div>
+                    <div className="dog-facts__full">
+                      <dt>Comportament &amp; obiceiuri</dt>
+                      <dd>
+                        {[
+                          selectedDetail.leash_trained === true
+                            ? "Merge în lesă"
+                            : selectedDetail.leash_trained === false
+                              ? "Necesită acomodare în lesă"
+                              : null,
+                          selectedDetail.car_trained === true
+                            ? "Obișnuit cu mașina"
+                            : null,
+                          selectedDetail.can_climb_stairs === true
+                            ? "Poate urca scări"
+                            : selectedDetail.can_climb_stairs === false
+                              ? "Nu poate urca scări"
+                              : null,
+                          selectedDetail.food_aggression === true
+                            ? "Sensibil în jurul hranei"
+                            : null,
+                          selectedDetail.prey_drive === true
+                            ? "Instinct de vânătoare"
+                            : null,
+                          selectedDetail.other_behavioral_issues === true
+                            ? "Alte nevoi comportamentale"
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "-"}
+                      </dd>
+                    </div>
+                  </>
+                )}
+              </dl>
+
+              {medicalRecords.length > 0 && (
+                <div className="dog-medical-history">
+                  <h3 className="dog-adopt__title">Istoric medical</h3>
+                  <ul className="dog-medical-list">
+                    {medicalRecords.map((rec) => (
+                      <li key={rec.id}>
+                        <strong>{rec.record_date}</strong> ·{" "}
+                        <span className="dog-medical-type">{rec.type}</span>
+                        {rec.notes ? ` — ${rec.notes}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           </div>
+        </div>
+      )}
+
+      {lightboxOpen && activeMedia?.url && (
+        <div
+          className="dog-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Vizualizare imagine mărită"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            className="dog-lightbox__close"
+            onClick={() => setLightboxOpen(false)}
+            aria-label="Închide imaginea mărită"
+          >
+            ✕
+          </button>
+
+          {modalVisualMedia.length > 1 && (
+            <button
+              type="button"
+              className="dog-lightbox__nav dog-lightbox__nav--prev"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveMediaIndex(
+                  (i) => (i - 1 + modalVisualMedia.length) % modalVisualMedia.length
+                );
+              }}
+              aria-label="Imaginea anterioară"
+            >
+              ‹
+            </button>
+          )}
+
+          <img
+            src={resolveMediaUrl(activeMedia.url)}
+            alt={activeMedia.alt_text || (selectedSummary ? getDogDisplayTitle(selectedSummary) : "")}
+            className="dog-lightbox__img"
+            onClick={(e) => e.stopPropagation()}
+          />
+
+          {modalVisualMedia.length > 1 && (
+            <button
+              type="button"
+              className="dog-lightbox__nav dog-lightbox__nav--next"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveMediaIndex((i) => (i + 1) % modalVisualMedia.length);
+              }}
+              aria-label="Imaginea următoare"
+            >
+              ›
+            </button>
+          )}
         </div>
       )}
     </section>

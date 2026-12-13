@@ -1,7 +1,7 @@
 """Importing this package registers every model on Base.metadata (Alembic relies on that)."""
 from database.base import Base
 from database.models.adoption import AdoptionRequest, RequestStatus, Visit
-from database.models.content import Event, SuccessStory
+from database.models.content import AIConfig, Event, SuccessStory
 from database.models.dog import (AgeGroup, BarkingLevel, CanStayAlone, CoatType, Compatibility,
                                  Dog, DogMedia, DogSize, DogStatus, EnergyLevel, MediaType, Sex,
                                  SheddingLevel, Temperament, Trainability, Trait, YardRequirement,
@@ -15,5 +15,5 @@ __all__ = [
     "AgeGroup", "Sex", "DogSize", "CoatType", "SheddingLevel", "Temperament", "EnergyLevel",
     "Trainability", "BarkingLevel", "Compatibility", "CanStayAlone", "YardRequirement",
     "AdoptionRequest", "RequestStatus", "Visit",
-    "MedicalRecord", "SuccessStory", "Event",
+    "MedicalRecord", "SuccessStory", "Event", "AIConfig",
 ]

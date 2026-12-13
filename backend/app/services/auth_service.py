@@ -32,7 +32,8 @@ def register_user(db: Session, data: RegisterRequest) -> User:
     user = User(
         email=email,
         password_hash=hash_password(data.password),
-        full_name=(data.full_name or "").strip() or email.split("@")[0],
+        full_name=data.full_name.strip(),
+        phone=data.phone.strip(),
         role=Role.CLIENT,  # always; admins are created out-of-band (seed / admin tooling)
     )
     db.add(user)
